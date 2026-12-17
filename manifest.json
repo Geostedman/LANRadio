@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.5.0.0",
+        "changelog": "Redesigned settings page: live library search with artwork, collapsible station cards, clearer options.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.5.0.0.zip",
+        "checksum": "52ca5860795589aed433155e47ce005b",
+        "timestamp": "2026-12-17T06:06:53Z"
+      },
+      {
         "version": "1.4.1.0",
         "changelog": "First public release: synced audio/video stations, chapters, pause/resume for everyone.",
         "targetAbi": "12.4.0.0",

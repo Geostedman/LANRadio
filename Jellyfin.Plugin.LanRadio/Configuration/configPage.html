@@ -9,38 +9,105 @@
     <div data-role="content">
         <div class="content-primary">
             <style>
-                .lr-card { border:1px solid rgba(128,128,128,.35); border-radius:10px; padding:1em 1.2em; margin:1em 0; }
-                .lr-row { display:flex; gap:1em; flex-wrap:wrap; }
-                .lr-row > .inputContainer, .lr-row > .selectContainer { flex:1 1 180px; }
-                .lr-head { display:flex; align-items:center; justify-content:space-between; gap:1em; }
-                .lr-head h3 { margin:.2em 0; }
-                .lr-source { opacity:.8; margin:.3em 0 .8em; }
-                .lr-results { width:100%; margin-top:.5em; }
-                .lr-link { font-size:1.1em; word-break:break-all; }
+                #LanRadioConfigPage { --lr-accent:#00a4dc; --lr-line:rgba(128,128,128,.28); --lr-soft:rgba(128,128,128,.10); --lr-muted:rgba(128,128,128,1); }
+                #LanRadioConfigPage .lr-intro { opacity:.85; margin:.2em 0 1.2em; max-width:52em; }
+                #LanRadioConfigPage .lr-panel { border:1px solid var(--lr-line); border-radius:12px; padding:1em 1.2em; margin:0 0 1.2em; }
+                #LanRadioConfigPage .lr-panel h3 { margin:0 0 .6em; font-size:1.05em; font-weight:600; }
+                #LanRadioConfigPage .lr-linkrow { display:flex; align-items:center; gap:.6em; flex-wrap:wrap; }
+                #LanRadioConfigPage .lr-linkrow code { background:var(--lr-soft); padding:.35em .6em; border-radius:6px; font-size:1em; word-break:break-all; }
+                #LanRadioConfigPage .lr-small { font-size:.85em; opacity:.7; }
+                #LanRadioConfigPage .lr-btn { background:var(--lr-soft); border:1px solid var(--lr-line); color:inherit; border-radius:8px; padding:.45em .9em; cursor:pointer; font:inherit; font-size:.92em; display:inline-flex; align-items:center; gap:.35em; text-decoration:none; }
+                #LanRadioConfigPage .lr-btn:hover { border-color:var(--lr-accent); }
+                #LanRadioConfigPage .lr-btn.primary { background:var(--lr-accent); border-color:var(--lr-accent); color:#fff; }
+                #LanRadioConfigPage .lr-btn.danger:hover { border-color:#d9534f; color:#ff6b66; }
+                #LanRadioConfigPage .lr-btn .material-icons { font-size:1.15em; }
+                #LanRadioConfigPage .lr-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:0 1em; }
+
+                #LanRadioConfigPage .lr-station { border:1px solid var(--lr-line); border-radius:12px; margin:0 0 1em; overflow:hidden; }
+                #LanRadioConfigPage .lr-sum { display:flex; align-items:center; gap:.9em; padding:.8em 1em; cursor:pointer; }
+                #LanRadioConfigPage .lr-sum:hover { background:var(--lr-soft); }
+                #LanRadioConfigPage .lr-sum .lr-title { font-weight:600; font-size:1.08em; }
+                #LanRadioConfigPage .lr-sum .lr-sub { opacity:.7; font-size:.9em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+                #LanRadioConfigPage .lr-grow { flex:1; min-width:0; }
+                #LanRadioConfigPage .lr-chip { font-size:.75em; font-weight:600; letter-spacing:.04em; text-transform:uppercase; padding:.25em .6em; border-radius:99px; background:var(--lr-soft); border:1px solid var(--lr-line); white-space:nowrap; }
+                #LanRadioConfigPage .lr-chip.off { opacity:.6; }
+                #LanRadioConfigPage .lr-chev { transition:transform .15s; opacity:.7; }
+                #LanRadioConfigPage .lr-station.open .lr-chev { transform:rotate(180deg); }
+                #LanRadioConfigPage .lr-body { display:none; padding:.2em 1.2em 1.2em; border-top:1px solid var(--lr-line); }
+                #LanRadioConfigPage .lr-station.open .lr-body { display:block; }
+                #LanRadioConfigPage .lr-section { font-size:.8em; font-weight:700; letter-spacing:.06em; text-transform:uppercase; opacity:.6; margin:1.4em 0 .6em; }
+
+                #LanRadioConfigPage .lr-art { width:48px; height:48px; border-radius:8px; background:var(--lr-soft); flex:none; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+                #LanRadioConfigPage .lr-art img { width:100%; height:100%; object-fit:cover; }
+                #LanRadioConfigPage .lr-art .material-icons { opacity:.55; }
+                #LanRadioConfigPage .lr-art.big { width:64px; height:64px; }
+
+                #LanRadioConfigPage .lr-source { display:flex; align-items:center; gap:.9em; padding:.7em; border-radius:10px; background:var(--lr-soft); }
+                #LanRadioConfigPage .lr-source.empty { border:1px dashed var(--lr-line); background:none; }
+                #LanRadioConfigPage .lr-searchbox { position:relative; margin-top:.8em; }
+                #LanRadioConfigPage .lr-searchbox input.lr-q { width:100%; box-sizing:border-box; padding:.75em 2.6em .75em 2.6em; border-radius:10px; border:1px solid var(--lr-line); background:var(--lr-soft); color:inherit; font:inherit; outline:none; }
+                #LanRadioConfigPage .lr-searchbox input.lr-q:focus { border-color:var(--lr-accent); }
+                #LanRadioConfigPage .lr-searchbox .lr-qicon { position:absolute; left:.7em; top:50%; transform:translateY(-50%); opacity:.6; pointer-events:none; }
+                #LanRadioConfigPage .lr-searchbox .lr-spin { position:absolute; right:.8em; top:50%; transform:translateY(-50%); opacity:.6; font-size:.85em; }
+                #LanRadioConfigPage .lr-filters { display:flex; gap:.4em; flex-wrap:wrap; margin:.6em 0 0; }
+                #LanRadioConfigPage .lr-filter { font:inherit; font-size:.85em; padding:.3em .8em; border-radius:99px; border:1px solid var(--lr-line); background:none; color:inherit; cursor:pointer; }
+                #LanRadioConfigPage .lr-filter.on { background:var(--lr-accent); border-color:var(--lr-accent); color:#fff; }
+                #LanRadioConfigPage .lr-results { margin-top:.6em; border:1px solid var(--lr-line); border-radius:10px; max-height:360px; overflow:auto; }
+                #LanRadioConfigPage .lr-results:empty { display:none; }
+                #LanRadioConfigPage .lr-result { display:flex; align-items:center; gap:.8em; width:100%; padding:.55em .8em; border:0; border-bottom:1px solid var(--lr-line); background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+                #LanRadioConfigPage .lr-result:last-child { border-bottom:0; }
+                #LanRadioConfigPage .lr-result:hover, #LanRadioConfigPage .lr-result.hl { background:var(--lr-soft); }
+                #LanRadioConfigPage .lr-result .lr-art { width:40px; height:40px; }
+                #LanRadioConfigPage .lr-result .lr-name { font-weight:600; }
+                #LanRadioConfigPage .lr-result .lr-meta { opacity:.7; font-size:.85em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+                #LanRadioConfigPage .lr-empty { padding:1em; opacity:.7; }
+                #LanRadioConfigPage details.lr-adv { margin-top:.8em; }
+                #LanRadioConfigPage details.lr-adv summary { cursor:pointer; opacity:.7; font-size:.9em; }
+
+                #LanRadioConfigPage .lr-check .fieldDescription { margin:-.6em 0 .4em 2.6em; }
+                #LanRadioConfigPage .lr-actions { display:flex; gap:.6em; flex-wrap:wrap; margin-top:1.2em; }
+                #LanRadioConfigPage .lr-savebar { position:sticky; bottom:0; padding:.8em 0; background:inherit; display:flex; gap:1em; align-items:center; }
+                #LanRadioConfigPage .lr-dirty { opacity:.75; font-size:.9em; }
             </style>
 
             <h2 class="sectionTitle">LAN Radio</h2>
-            <p>Shared live stations: everyone who opens a station's page and presses Play hears (or sees) the same live stream.</p>
-            <p>Listener page: <a class="lr-link" id="lrLink" target="_blank"></a><br>
-               <small>On a phone, use your server's LAN address, e.g. <code>http://192.168.1.20:8096/Radio/</code>.</small></p>
+            <p class="lr-intro">Live stations from your library. Everyone who tunes in to a station hears (or sees) the same thing at the same moment.</p>
 
             <form id="LanRadioConfigForm">
-                <div class="checkboxContainer">
-                    <label><input is="emby-checkbox" type="checkbox" id="AllowListenerControls"><span>Let listeners skip and seek (affects everyone)</span></label>
-                </div>
-                <div class="checkboxContainer">
-                    <label><input is="emby-checkbox" type="checkbox" id="AllowRemoteListeners"><span>Allow listeners outside the local network</span></label>
-                </div>
-                <div class="inputContainer">
-                    <input is="emby-input" type="number" id="SegmentSeconds" min="2" max="10" label="Segment length (seconds)">
-                    <div class="fieldDescription">Shorter means less delay. 4 is a good default.</div>
+                <div class="lr-panel">
+                    <h3>Listener page</h3>
+                    <div class="lr-linkrow">
+                        <code id="lrLink"></code>
+                        <button type="button" class="lr-btn" id="lrCopy"><span class="material-icons">content_copy</span><span>Copy</span></button>
+                        <a class="lr-btn" id="lrOpen" target="_blank"><span class="material-icons">open_in_new</span><span>Open</span></a>
+                    </div>
+                    <div class="lr-small" style="margin-top:.5em">Phones need your server's network address (like <code>http://192.168.1.20:8096/Radio/</code>), not <code>localhost</code>.</div>
                 </div>
 
+                <h3 style="margin:1.4em 0 .7em">Stations</h3>
                 <div id="lrStations"></div>
+                <button type="button" class="lr-btn" id="lrAdd"><span class="material-icons">add</span><span>Add station</span></button>
 
-                <button is="emby-button" type="button" class="raised" id="lrAdd"><span>Add station</span></button>
-                <br><br>
-                <button is="emby-button" type="submit" class="raised button-submit block"><span>Save</span></button>
+                <div class="lr-panel" style="margin-top:1.6em">
+                    <h3>Settings for all stations</h3>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label><input is="emby-checkbox" type="checkbox" id="AllowListenerControls"><span>Listeners can pause, seek and skip</span></label>
+                        <div class="fieldDescription checkboxFieldDescription">Changes what everyone hears. Turn off so only this dashboard controls stations.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label><input is="emby-checkbox" type="checkbox" id="AllowRemoteListeners"><span>Allow listeners outside your home network</span></label>
+                        <div class="fieldDescription checkboxFieldDescription">Off by default. Station pages don't require a Jellyfin login.</div>
+                    </div>
+                    <div class="inputContainer" style="max-width:260px">
+                        <input is="emby-input" type="number" id="SegmentSeconds" min="2" max="10" label="Segment length (seconds)">
+                        <div class="fieldDescription">Shorter reacts faster to seeks; 4 is a good default.</div>
+                    </div>
+                </div>
+
+                <div class="lr-savebar">
+                    <button is="emby-button" type="submit" class="raised button-submit"><span>Save</span></button>
+                    <span class="lr-dirty" id="lrDirty"></span>
+                </div>
             </form>
         </div>
     </div>
@@ -50,118 +117,288 @@
         var pluginId = '8f3b2c1e-5a7d-4e2f-9b6c-0d4a1e7f3c92';
         var page = document.querySelector('#LanRadioConfigPage');
         var config = null;
+        var open = new WeakSet();       // stations whose editor is expanded
+        var slugTouched = new WeakSet(); // stations whose URL slug was edited by hand
+        var TYPES = {
+            AudioBook: ['Audiobook', 'menu_book'], MusicAlbum: ['Album', 'album'], Playlist: ['Playlist', 'queue_music'],
+            Audio: ['Track', 'music_note'], BoxSet: ['Collection', 'collections'], Folder: ['Folder', 'folder'],
+            CollectionFolder: ['Library', 'video_library'], Series: ['Series', 'tv'], Season: ['Season', 'tv'],
+            Movie: ['Movie', 'movie'], Episode: ['Episode', 'live_tv'], Video: ['Video', 'smart_display'],
+            MusicVideo: ['Music video', 'music_video'], MusicArtist: ['Artist', 'person']
+        };
+        var FILTERS = [
+            ['All', 'AudioBook,MusicAlbum,Playlist,BoxSet,Folder,CollectionFolder,Series,Season,Movie,Episode,Video,MusicVideo,Audio'],
+            ['Audiobooks', 'AudioBook'], ['Music', 'MusicAlbum,Playlist,Audio'], ['Shows', 'Series,Season,Episode'],
+            ['Movies & video', 'Movie,Video,MusicVideo,BoxSet'], ['Folders', 'Folder,CollectionFolder']
+        ];
+        var ORDER = { Playlist: 0, AudioBook: 0, MusicAlbum: 1, BoxSet: 1, Series: 1, Folder: 2, CollectionFolder: 2, Season: 3, Movie: 4, Video: 4, MusicVideo: 4, Episode: 5, Audio: 6 };
 
         function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
         function slug(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }
+        function icon(name) { return '<span class="material-icons" aria-hidden="true">' + name + '</span>'; }
+        function typeInfo(t) { return TYPES[t] || [t || 'Item', 'library_music']; }
+        function stationAt(el) { var c = el.closest('.lr-station'); return c ? config.Stations[+c.getAttribute('data-i')] : null; }
+        function setDirty() { page.querySelector('#lrDirty').textContent = 'Unsaved changes'; }
+
+        function dur(ticks) {
+            if (!ticks) return '';
+            var m = Math.round(ticks / 600000000);
+            return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min';
+        }
+
+        function artHtml(itemId, tag, fallback, big) {
+            var img = itemId ? '<img loading="lazy" alt="" src="' + ApiClient.getImageUrl(itemId, tag ? { type: 'Primary', maxHeight: 128, tag: tag } : { type: 'Primary', maxHeight: 128 }) +
+                '" onerror="this.parentNode.innerHTML=\'<span class=&quot;material-icons&quot;>' + fallback + '</span>\'">' : icon(fallback);
+            return '<div class="lr-art' + (big ? ' big' : '') + '">' + img + '</div>';
+        }
 
         function newStation() {
-            return { Id: 'station-' + Math.random().toString(36).slice(2, 6), Name: 'My Station', Enabled: true, SourceItemId: '', SourceName: '',
+            var n = config.Stations.length + 1;
+            return { Id: 'station-' + n, Name: 'Station ' + n, Enabled: true, SourceItemId: '', SourceName: '',
                      Mode: 'Audio', Shuffle: false, Loop: true, PauseWhenNoListeners: true, AudioBitrateKbps: 128, VideoMaxHeight: 720, VideoBitrateKbps: 3000 };
         }
 
+        function check(field, s, label, desc) {
+            return '<div class="checkboxContainer checkboxContainer-withDescription"><label><input is="emby-checkbox" type="checkbox" data-f="' + field + '"' + (s[field] ? ' checked' : '') +
+                '><span>' + label + '</span></label>' + (desc ? '<div class="fieldDescription checkboxFieldDescription">' + desc + '</div>' : '') + '</div>';
+        }
+
         function stationHtml(s, i) {
-            return '<div class="lr-card" data-i="' + i + '">' +
-                '<div class="lr-head"><h3>' + esc(s.Name || 'Station') + '</h3>' +
-                '<button is="emby-button" type="button" class="raised button-cancel" data-act="remove"><span>Remove</span></button></div>' +
-                '<div class="lr-row">' +
-                  '<div class="inputContainer"><input is="emby-input" type="text" data-f="Name" label="Name" value="' + esc(s.Name) + '"></div>' +
-                  '<div class="inputContainer"><input is="emby-input" type="text" data-f="Id" label="URL slug" value="' + esc(s.Id) + '">' +
-                  '<div class="fieldDescription">Page: /Radio/' + esc(s.Id) + '/</div></div>' +
-                  '<div class="selectContainer"><select is="emby-select" data-f="Mode" label="Type">' +
-                    '<option value="Audio"' + (s.Mode !== 'Video' ? ' selected' : '') + '>Audio</option>' +
-                    '<option value="Video"' + (s.Mode === 'Video' ? ' selected' : '') + '>Video</option></select></div>' +
+            var isVideo = s.Mode === 'Video';
+            var src = s.SourceItemId
+                ? '<div class="lr-source">' + artHtml(s.SourceItemId, null, 'library_music', true) +
+                    '<div class="lr-grow"><div style="font-weight:600">' + esc(s.SourceName || 'Item ' + s.SourceItemId) + '</div>' +
+                    '<div class="lr-small">This is what the station plays.</div></div></div>'
+                : '<div class="lr-source empty">' + artHtml(null, null, 'search', true) +
+                    '<div class="lr-grow"><div style="font-weight:600">No source yet</div><div class="lr-small">Search your library below and pick what this station plays.</div></div></div>';
+
+            return '<div class="lr-station' + (open.has(s) ? ' open' : '') + '" data-i="' + i + '">' +
+                '<div class="lr-sum" data-act="toggle">' +
+                    artHtml(s.SourceItemId || null, null, isVideo ? 'live_tv' : 'radio') +
+                    '<div class="lr-grow"><div class="lr-title">' + esc(s.Name || 'Untitled station') + '</div>' +
+                    '<div class="lr-sub">' + (s.SourceItemId ? esc(s.SourceName || 'Source selected') : 'No source yet') + ' · /Radio/' + esc(s.Id) + '/</div></div>' +
+                    '<span class="lr-chip">' + (isVideo ? 'Video' : 'Audio') + '</span>' +
+                    (s.Enabled ? '' : '<span class="lr-chip off">Off</span>') +
+                    '<span class="material-icons lr-chev">expand_more</span>' +
                 '</div>' +
-                '<div class="lr-source">Source: <b>' + (s.SourceItemId ? esc(s.SourceName || s.SourceItemId) : 'none yet. Search below.') + '</b></div>' +
-                '<div class="lr-row">' +
-                  '<div class="inputContainer"><input is="emby-input" type="text" data-role="search" label="Find a playlist, album, audiobook, folder, collection, series or item"></div>' +
-                  '<div><button is="emby-button" type="button" class="raised" data-act="search"><span>Search</span></button></div>' +
+                '<div class="lr-body">' +
+                    '<div class="lr-section">Station</div>' +
+                    '<div class="lr-grid">' +
+                        '<div class="inputContainer"><input is="emby-input" type="text" data-f="Name" label="Name" value="' + esc(s.Name) + '"></div>' +
+                        '<div class="inputContainer"><input is="emby-input" type="text" data-f="Id" label="Web address" value="' + esc(s.Id) + '">' +
+                            '<div class="fieldDescription" data-role="slughint">/Radio/' + esc(s.Id) + '/</div></div>' +
+                        '<div class="selectContainer"><select is="emby-select" data-f="Mode" label="Type">' +
+                            '<option value="Audio"' + (!isVideo ? ' selected' : '') + '>Audio (radio)</option>' +
+                            '<option value="Video"' + (isVideo ? ' selected' : '') + '>Video (TV)</option></select></div>' +
+                    '</div>' +
+
+                    '<div class="lr-section">Plays</div>' +
+                    src +
+                    '<div class="lr-searchbox"><span class="material-icons lr-qicon">search</span>' +
+                        '<input class="lr-q" type="search" autocomplete="off" data-role="q" placeholder="' + (s.SourceItemId ? 'Search to change it: audiobook, album, playlist, show, folder…' : 'Search your library: audiobook, album, playlist, show, folder…') + '">' +
+                        '<span class="lr-spin" data-role="spin"></span></div>' +
+                    '<div class="lr-filters" data-role="filters">' + FILTERS.map(function (f, k) {
+                        return '<button type="button" class="lr-filter' + (k === 0 ? ' on' : '') + '" data-filter="' + k + '">' + f[0] + '</button>'; }).join('') + '</div>' +
+                    '<div class="lr-results" data-role="results"></div>' +
+                    '<details class="lr-adv"><summary>Use an item ID instead</summary>' +
+                        '<div class="inputContainer" style="margin-top:.8em"><input is="emby-input" type="text" data-f="SourceItemId" label="Item ID (from the item\'s page address: id=…)" value="' + esc(s.SourceItemId) + '"></div>' +
+                    '</details>' +
+
+                    '<div class="lr-section">Playback</div>' +
+                    check('Enabled', s, 'Station is on', 'Turn off to hide the station without deleting it.') +
+                    check('PauseWhenNoListeners', s, 'Stop when nobody is listening', 'Continues from the same spot when someone tunes in again. Best for audiobooks.') +
+                    check('Loop', s, 'Start over at the end') +
+                    check('Shuffle', s, 'Shuffle', 'For playlists, albums and folders.') +
+
+                    '<div class="lr-section">Quality</div>' +
+                    '<div class="lr-grid">' +
+                        '<div class="inputContainer"><input is="emby-input" type="number" data-f="AudioBitrateKbps" min="32" max="320" label="Audio quality (kbps)" value="' + s.AudioBitrateKbps + '"></div>' +
+                        (isVideo
+                            ? '<div class="inputContainer"><input is="emby-input" type="number" data-f="VideoMaxHeight" min="144" max="2160" label="Max video height (pixels)" value="' + s.VideoMaxHeight + '"></div>' +
+                              '<div class="inputContainer"><input is="emby-input" type="number" data-f="VideoBitrateKbps" min="200" max="50000" label="Video quality (kbps)" value="' + s.VideoBitrateKbps + '"></div>'
+                            : '') +
+                    '</div>' +
+
+                    '<div class="lr-actions">' +
+                        '<a class="lr-btn" target="_blank" href="' + ApiClient.getUrl('Radio/' + encodeURIComponent(s.Id) + '/') + '">' + icon('open_in_new') + '<span>Open station</span></a>' +
+                        '<button type="button" class="lr-btn danger" data-act="remove">' + icon('delete') + '<span>Remove station</span></button>' +
+                    '</div>' +
                 '</div>' +
-                '<select is="emby-select" class="lr-results" data-role="results" style="display:none"></select>' +
-                '<div class="inputContainer"><input is="emby-input" type="text" data-f="SourceItemId" label="…or paste an item id (from the item\'s URL: id=…)" value="' + esc(s.SourceItemId) + '"></div>' +
-                '<div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" data-f="Enabled"' + (s.Enabled ? ' checked' : '') + '><span>Enabled</span></label></div>' +
-                '<div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" data-f="PauseWhenNoListeners"' + (s.PauseWhenNoListeners ? ' checked' : '') + '><span>Pause when nobody is listening and resume where it left off (best for audiobooks)</span></label></div>' +
-                '<div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" data-f="Loop"' + (s.Loop ? ' checked' : '') + '><span>Loop</span></label></div>' +
-                '<div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" data-f="Shuffle"' + (s.Shuffle ? ' checked' : '') + '><span>Shuffle</span></label></div>' +
-                '<div class="lr-row">' +
-                  '<div class="inputContainer"><input is="emby-input" type="number" data-f="AudioBitrateKbps" min="32" max="320" label="Audio kbps" value="' + s.AudioBitrateKbps + '"></div>' +
-                  '<div class="inputContainer"><input is="emby-input" type="number" data-f="VideoMaxHeight" min="144" max="2160" label="Video max height" value="' + s.VideoMaxHeight + '"></div>' +
-                  '<div class="inputContainer"><input is="emby-input" type="number" data-f="VideoBitrateKbps" min="200" max="50000" label="Video kbps" value="' + s.VideoBitrateKbps + '"></div>' +
-                '</div>' +
-                '<div><a target="_blank" href="' + ApiClient.getUrl('Radio/' + encodeURIComponent(s.Id) + '/') + '">Open this station ↗</a> <small>(after saving)</small></div>' +
-              '</div>';
+            '</div>';
         }
 
         function render() {
             var html = '';
             config.Stations.forEach(function (s, i) { html += stationHtml(s, i); });
-            page.querySelector('#lrStations').innerHTML = html || '<p>No stations yet.</p>';
+            page.querySelector('#lrStations').innerHTML = html ||
+                '<div class="lr-panel lr-small" style="opacity:1">No stations yet. Add one to get started.</div>';
+        }
+
+        function renderOne(s) {
+            var i = config.Stations.indexOf(s);
+            var old = page.querySelector('.lr-station[data-i="' + i + '"]');
+            if (!old) return render();
+            var tmp = document.createElement('div');
+            tmp.innerHTML = stationHtml(s, i);
+            old.replaceWith(tmp.firstChild);
+        }
+
+        function updateSummary(s) {
+            var i = config.Stations.indexOf(s);
+            var card = page.querySelector('.lr-station[data-i="' + i + '"]'); if (!card) return;
+            card.querySelector('.lr-title').textContent = s.Name || 'Untitled station';
+            card.querySelector('.lr-sub').textContent = (s.SourceItemId ? (s.SourceName || 'Source selected') : 'No source yet') + ' · /Radio/' + s.Id + '/';
+            var hint = card.querySelector('[data-role=slughint]'); if (hint) hint.textContent = '/Radio/' + s.Id + '/';
         }
 
         function readField(el) {
-            var card = el.closest('.lr-card'); if (!card) return;
-            var s = config.Stations[+card.getAttribute('data-i')];
+            var s = stationAt(el); if (!s) return;
             var f = el.getAttribute('data-f'); if (!f) return;
             if (el.type === 'checkbox') s[f] = el.checked;
             else if (el.type === 'number') s[f] = parseInt(el.value, 10) || 0;
-            else if (f === 'Id') s[f] = slug(el.value);
-            else if (f === 'SourceItemId') { s[f] = el.value.trim(); s.SourceName = ''; }
+            else if (f === 'Id') { s.Id = slug(el.value); slugTouched.add(s); }
+            else if (f === 'SourceItemId') { s.SourceItemId = el.value.trim(); s.SourceName = ''; }
             else s[f] = el.value;
-        }
-
-        function search(card) {
-            var s = config.Stations[+card.getAttribute('data-i')];
-            var term = card.querySelector('[data-role=search]').value.trim();
-            var results = card.querySelector('[data-role=results]');
-            if (!term) return;
-            ApiClient.getItems(ApiClient.getCurrentUserId(), {
-                SearchTerm: term, Recursive: true, Limit: 30,
-                IncludeItemTypes: 'Playlist,MusicAlbum,AudioBook,Audio,BoxSet,Folder,CollectionFolder,Series,Season,Movie,Episode,Video,MusicVideo'
-            }).then(function (r) {
-                var items = r.Items || [];
-                results.innerHTML = '<option value="">' + (items.length ? 'Choose a source (' + items.length + ')…' : 'No matches') + '</option>' +
-                    items.map(function (it) {
-                        var label = it.Name + ' [' + it.Type + ']' + (it.AlbumArtist ? ' — ' + it.AlbumArtist : '') + (it.SeriesName ? ' — ' + it.SeriesName : '');
-                        return '<option value="' + it.Id + '" data-name="' + esc(label) + '">' + esc(label) + '</option>';
-                    }).join('');
-                results.style.display = '';
-                results.onchange = function () {
-                    var opt = results.options[results.selectedIndex];
-                    if (!opt.value) return;
-                    s.SourceItemId = opt.value;
-                    s.SourceName = opt.getAttribute('data-name');
-                    render();
-                };
-            });
-        }
-
-        page.addEventListener('change', function (e) { readField(e.target); });
-        page.addEventListener('input', function (e) { if (e.target.type !== 'checkbox') readField(e.target); });
-        page.addEventListener('click', function (e) {
-            var btn = e.target.closest('[data-act]'); if (!btn) return;
-            var card = btn.closest('.lr-card');
-            if (btn.getAttribute('data-act') === 'remove') {
-                config.Stations.splice(+card.getAttribute('data-i'), 1); render();
-            } else if (btn.getAttribute('data-act') === 'search') {
-                search(card);
+            if (f === 'Name' && !slugTouched.has(s) && slug(s.Name)) {
+                s.Id = slug(s.Name);
+                var idInput = el.closest('.lr-station').querySelector('[data-f=Id]'); if (idInput) idInput.value = s.Id;
             }
+            setDirty();
+            if (f === 'Mode' || f === 'Enabled') renderOne(s); else updateSummary(s);
+        }
+
+        // ---------- search ----------
+        var timers = new WeakMap();
+        function runSearch(card) {
+            var s = config.Stations[+card.getAttribute('data-i')];
+            var term = card.querySelector('[data-role=q]').value.trim();
+            var results = card.querySelector('[data-role=results]');
+            var spin = card.querySelector('[data-role=spin]');
+            var on = card.querySelector('.lr-filter.on');
+            var types = FILTERS[on ? +on.getAttribute('data-filter') : 0][1];
+            if (term.length < 2) { results.innerHTML = ''; spin.textContent = ''; return; }
+            var ticket = {}; card._ticket = ticket;
+            spin.textContent = 'Searching…';
+            ApiClient.getItems(ApiClient.getCurrentUserId(), {
+                SearchTerm: term, Recursive: true, Limit: 40, IncludeItemTypes: types,
+                Fields: 'ChildCount,ProductionYear,PrimaryImageAspectRatio', EnableImageTypes: 'Primary', ImageTypeLimit: 1
+            }).then(function (r) {
+                if (card._ticket !== ticket) return;
+                spin.textContent = '';
+                var items = (r.Items || []).slice().sort(function (a, b) { return (ORDER[a.Type] == null ? 9 : ORDER[a.Type]) - (ORDER[b.Type] == null ? 9 : ORDER[b.Type]); });
+                if (!items.length) { results.innerHTML = '<div class="lr-empty">Nothing found for “' + esc(term) + '”.</div>'; return; }
+                results.innerHTML = items.map(function (it, k) {
+                    var t = typeInfo(it.Type);
+                    var by = it.AlbumArtist || (it.Artists && it.Artists[0]) || it.SeriesName || '';
+                    var bits = [t[0]];
+                    if (by) bits.push(by);
+                    if (it.ProductionYear) bits.push(it.ProductionYear);
+                    if (it.ChildCount && it.Type !== 'Audio') bits.push(it.ChildCount + ' items');
+                    else if (it.RunTimeTicks) bits.push(dur(it.RunTimeTicks));
+                    var tag = it.ImageTags && it.ImageTags.Primary;
+                    var imgId = tag ? it.Id : (it.AlbumPrimaryImageTag ? it.AlbumId : null);
+                    var label = it.Name + (by ? ' — ' + by : '');
+                    return '<button type="button" class="lr-result' + (k === 0 ? ' hl' : '') + '" data-pick="' + it.Id + '" data-name="' + esc(label) + '">' +
+                        artHtml(imgId, tag || it.AlbumPrimaryImageTag, t[1]) +
+                        '<div class="lr-grow"><div class="lr-name">' + esc(it.Name) + '</div><div class="lr-meta">' + esc(bits.join(' · ')) + '</div></div>' +
+                        '<span class="lr-btn">Use this</span></button>';
+                }).join('');
+            }, function () { if (card._ticket === ticket) { spin.textContent = ''; results.innerHTML = '<div class="lr-empty">Search failed.</div>'; } });
+        }
+
+        function pick(s, id, name) {
+            s.SourceItemId = id;
+            s.SourceName = name;
+            if (/^Station \d+$/.test(s.Name || '')) { // still the default name: use the source's
+                s.Name = name.split(' — ')[0];
+                if (!slugTouched.has(s)) s.Id = slug(s.Name) || s.Id;
+            }
+            setDirty();
+            renderOne(s);
+        }
+
+        page.addEventListener('input', function (e) {
+            if (e.target.getAttribute('data-role') === 'q') {
+                var card = e.target.closest('.lr-station');
+                clearTimeout(timers.get(card));
+                timers.set(card, setTimeout(function () { runSearch(card); }, 250));
+                return;
+            }
+            if (e.target.type !== 'checkbox' && e.target.tagName !== 'SELECT') readField(e.target);
+        });
+        page.addEventListener('change', function (e) {
+            if (e.target.getAttribute('data-role') === 'q') return;
+            if (e.target.closest('.lr-station')) readField(e.target); else setDirty();
         });
         page.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter' && e.target.getAttribute('data-role') === 'search') { e.preventDefault(); search(e.target.closest('.lr-card')); }
+            if (e.target.getAttribute('data-role') !== 'q') return;
+            var card = e.target.closest('.lr-station');
+            var rows = Array.prototype.slice.call(card.querySelectorAll('.lr-result'));
+            var cur = rows.findIndex(function (r) { return r.classList.contains('hl'); });
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault(); if (!rows.length) return;
+                var n = Math.max(0, Math.min(rows.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)));
+                rows.forEach(function (r, k) { r.classList.toggle('hl', k === n); });
+                rows[n].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (cur >= 0) rows[cur].click(); else runSearch(card);
+            } else if (e.key === 'Escape') {
+                e.target.value = ''; card.querySelector('[data-role=results]').innerHTML = '';
+            }
+        });
+        page.addEventListener('click', function (e) {
+            var p = e.target.closest('[data-pick]');
+            if (p) { pick(stationAt(p), p.getAttribute('data-pick'), p.getAttribute('data-name')); return; }
+            var f = e.target.closest('[data-filter]');
+            if (f) {
+                var card = f.closest('.lr-station');
+                card.querySelectorAll('.lr-filter').forEach(function (b) { b.classList.toggle('on', b === f); });
+                runSearch(card);
+                return;
+            }
+            var btn = e.target.closest('[data-act]'); if (!btn) return;
+            var s = stationAt(btn);
+            var act = btn.getAttribute('data-act');
+            if (act === 'toggle') {
+                if (open.has(s)) open.delete(s); else open.add(s);
+                btn.closest('.lr-station').classList.toggle('open', open.has(s));
+            } else if (act === 'remove') {
+                if (!confirm('Remove the station "' + (s.Name || s.Id) + '"? This takes effect when you save.')) return;
+                config.Stations.splice(config.Stations.indexOf(s), 1);
+                setDirty(); render();
+            }
         });
 
         page.querySelector('#lrAdd').addEventListener('click', function () {
-            config.Stations.push(newStation()); render();
+            var s = newStation();
+            config.Stations.push(s); open.add(s);
+            setDirty(); render();
+            var card = page.querySelector('.lr-station[data-i="' + (config.Stations.length - 1) + '"]');
+            card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            setTimeout(function () { card.querySelector('[data-role=q]').focus(); }, 300);
+        });
+
+        page.querySelector('#lrCopy').addEventListener('click', function () {
+            var url = page.querySelector('#lrLink').textContent;
+            var done = function () { page.querySelector('#lrCopy span:last-child').textContent = 'Copied'; setTimeout(function () { page.querySelector('#lrCopy span:last-child').textContent = 'Copy'; }, 1500); };
+            if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(done);
+            else { var t = document.createElement('textarea'); t.value = url; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (_) { } t.remove(); }
         });
 
         page.addEventListener('pageshow', function () {
             Dashboard.showLoadingMsg();
-            var link = page.querySelector('#lrLink');
-            link.href = ApiClient.getUrl('Radio/'); link.textContent = ApiClient.getUrl('Radio/');
+            var url = ApiClient.getUrl('Radio/');
+            page.querySelector('#lrLink').textContent = url;
+            page.querySelector('#lrOpen').href = url;
             ApiClient.getPluginConfiguration(pluginId).then(function (c) {
                 config = c; config.Stations = config.Stations || [];
+                config.Stations.forEach(function (s) { slugTouched.add(s); });
+                if (config.Stations.length === 1) open.add(config.Stations[0]);
                 page.querySelector('#AllowListenerControls').checked = !!c.AllowListenerControls;
                 page.querySelector('#AllowRemoteListeners').checked = !!c.AllowRemoteListeners;
                 page.querySelector('#SegmentSeconds').value = c.SegmentSeconds || 4;
+                page.querySelector('#lrDirty').textContent = '';
                 render();
                 Dashboard.hideLoadingMsg();
             });
@@ -180,6 +417,7 @@
                 seen[s.Id] = true;
             });
             ApiClient.updatePluginConfiguration(pluginId, config).then(function (r) {
+                page.querySelector('#lrDirty').textContent = '';
                 render();
                 Dashboard.processPluginConfigurationUpdateResult(r);
             });
