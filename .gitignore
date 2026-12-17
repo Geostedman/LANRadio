@@ -1,0 +1,6 @@
+bin/
+obj/
+.vs/
+*.user
+# local test repository written by pack.ps1 -Local
+repo/

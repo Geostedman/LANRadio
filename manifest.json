@@ -1,0 +1,21 @@
+[
+  {
+    "guid": "8f3b2c1e-5a7d-4e2f-9b6c-0d4a1e7f3c92",
+    "name": "LAN Radio",
+    "description": "Host live, synchronized audio and video stations that anyone on your LAN can tune into from a web page.",
+    "overview": "Shared LAN radio / TV stations from your playlists, albums, audiobooks and videos.",
+    "owner": "Geostedman",
+    "category": "General",
+    "imageUrl": "",
+    "versions": [
+      {
+        "version": "1.4.1.0",
+        "changelog": "First public release: synced audio/video stations, chapters, pause/resume for everyone.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.4.1.0.zip",
+        "checksum": "f2dd192e368a8abd1247aac153724bb9",
+        "timestamp": "2026-12-17T06:01:06Z"
+      }
+    ]
+  }
+]

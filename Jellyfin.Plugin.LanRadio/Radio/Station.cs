@@ -1,0 +1,1240 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.LanRadio.Configuration;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.LanRadio.Radio;
+
+/// <summary>
+/// A live station. One ffmpeg process at a time encodes the current item in real time into
+/// MPEG-TS segments; the station publishes them on a wall clock into a sliding-window live
+/// HLS playlist. Every listener plays the same playlist near its live edge, so everyone hears
+/// the same thing at (nearly) the same moment.
+/// </summary>
+public sealed class Station : IDisposable
+{
+    private const int WindowSize = 8;          // segments listed in the live playlist
+    private const int LeadSegments = 3;        // segments published ahead of their air time
+    private const int KeepExpired = 6;         // segments kept on disk after leaving the playlist
+    private const int ListenerLatencySegments = 3;
+    private static readonly TimeSpan ListenerTimeout = TimeSpan.FromSeconds(25);
+
+    private readonly object _lock = new();
+    private readonly StationConfig _config;
+    private readonly int _segmentSeconds;
+    private readonly Func<string> _ffmpegPath;
+    private readonly QueueBuilder _queueBuilder;
+    private readonly ILogger _logger;
+    private readonly string _workDir;
+    private readonly string _statePath;
+    private readonly List<Segment> _published = new();
+    private readonly Queue<Segment> _expired = new();
+    private readonly Queue<Segment> _pending = new();
+    private readonly Dictionary<string, DateTime> _listeners = new();
+    private readonly ConcurrentQueue<Command> _commands = new();
+    private readonly Random _random = new();
+
+    private CancellationTokenSource? _cts;
+    private Task? _loop;
+    private List<MediaEntry> _queue = new();
+    private int _index;
+    private double _startOffset;
+    private Guid? _resumeItemId;
+    private Producer? _producer;
+    private int _producerCounter;
+    private long _nextSequence;
+    private long _discontinuitySequence;
+    private DateTime _nextAir;
+    private int _consecutiveFailures;
+    private DateTime _retryAfter;
+    private DateTime _lastSave;
+    private string _state = "Idle";
+    private string? _error;
+    private bool _finished;
+    private long _jumpId;
+    private long _jumpSn = -1;
+    private bool _clearOnPublish;
+    private bool _paused;
+    private bool _idle = true;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Station"/> class.
+    /// </summary>
+    /// <param name="config">Station config.</param>
+    /// <param name="segmentSeconds">Segment length.</param>
+    /// <param name="ffmpegPath">ffmpeg path provider.</param>
+    /// <param name="queueBuilder">Queue builder.</param>
+    /// <param name="workRoot">Root folder for segments.</param>
+    /// <param name="stateRoot">Root folder for saved positions.</param>
+    /// <param name="logger">Logger.</param>
+    public Station(StationConfig config, int segmentSeconds, Func<string> ffmpegPath, QueueBuilder queueBuilder, string workRoot, string stateRoot, ILogger logger)
+    {
+        _config = config;
+        _segmentSeconds = Math.Clamp(segmentSeconds, 2, 10);
+        _ffmpegPath = ffmpegPath;
+        _queueBuilder = queueBuilder;
+        _logger = logger;
+        _workDir = Path.Combine(workRoot, config.Id);
+        _statePath = Path.Combine(stateRoot, "position-" + config.Id + ".json");
+    }
+
+    /// <summary>Gets the config.</summary>
+    public StationConfig Config => _config;
+
+    /// <summary>Starts the station loop.</summary>
+    public void Start()
+    {
+        ResetWorkDir();
+        LoadSavedPosition();
+        _cts = new CancellationTokenSource();
+        _loop = Task.Run(() => RunAsync(_cts.Token));
+    }
+
+    /// <summary>Stops the station, kills ffmpeg and saves the position.</summary>
+    public void Stop()
+    {
+        if (_cts is null)
+        {
+            return;
+        }
+
+        _cts.Cancel();
+        try
+        {
+            _loop?.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (AggregateException)
+        {
+        }
+
+        lock (_lock)
+        {
+            SavePosition();
+            KillProducer();
+        }
+
+        TryDeleteDirectory(_workDir);
+        _cts.Dispose();
+        _cts = null;
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => Stop();
+
+    /// <summary>Records that a listener is connected.</summary>
+    /// <param name="clientKey">Client key.</param>
+    public void Touch(string clientKey)
+    {
+        lock (_lock)
+        {
+            _listeners[clientKey] = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>Queues a control command (next, prev, back, forward, restart, seek).</summary>
+    /// <param name="command">Command.</param>
+    /// <param name="index">For seek: 1-based queue index (null = item being heard).</param>
+    /// <param name="position">For seek: position in seconds within that item.</param>
+    public void Enqueue(string command, int? index = null, double? position = null)
+        => _commands.Enqueue(new Command(command.ToLowerInvariant(), index, position));
+
+    /// <summary>Finds a queue entry by item id.</summary>
+    /// <param name="itemId">Item id.</param>
+    /// <returns>Entry or null.</returns>
+    public MediaEntry? FindEntry(Guid itemId)
+    {
+        lock (_lock)
+        {
+            return _queue.FirstOrDefault(e => e.ItemId == itemId);
+        }
+    }
+
+    /// <summary>Gets the queue for the page's parts list.</summary>
+    /// <returns>Queue summary.</returns>
+    public object GetQueue()
+    {
+        lock (_lock)
+        {
+            return _queue.Select((e, i) => new
+            {
+                index = i + 1,
+                itemId = e.ItemId.ToString("N"),
+                title = e.Title,
+                durationSeconds = e.DurationSeconds
+            }).ToList();
+        }
+    }
+
+    /// <summary>Gets the path of a segment file if it is one of ours and exists.</summary>
+    /// <param name="fileName">File name.</param>
+    /// <returns>Full path or null.</returns>
+    public string? GetSegmentPath(string fileName)
+    {
+        if (fileName.Length > 40 || !fileName.StartsWith('p') || !fileName.EndsWith(".ts", StringComparison.Ordinal)
+            || fileName.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '_' || c == '.')))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(_workDir, fileName);
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>Builds the live HLS playlist.</summary>
+    /// <returns>m3u8 text.</returns>
+    public string BuildPlaylist()
+    {
+        lock (_lock)
+        {
+            var sb = new StringBuilder();
+            var target = (int)Math.Ceiling(Math.Max(_segmentSeconds, _published.Count == 0 ? 0 : _published.Max(s => s.Duration)));
+            sb.Append("#EXTM3U\n#EXT-X-VERSION:3\n");
+            sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-TARGETDURATION:{target}\n");
+            sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-MEDIA-SEQUENCE:{(_published.Count > 0 ? _published[0].Sequence : _nextSequence)}\n");
+            sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-DISCONTINUITY-SEQUENCE:{_discontinuitySequence}\n");
+            foreach (var seg in _published)
+            {
+                if (seg.Discontinuity)
+                {
+                    sb.Append("#EXT-X-DISCONTINUITY\n");
+                }
+
+                sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-PROGRAM-DATE-TIME:{seg.Air:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}\n");
+                sb.Append(CultureInfo.InvariantCulture, $"#EXTINF:{seg.Duration:0.000},\nseg/{seg.FileName}\n");
+            }
+
+            if (_finished && _pending.Count == 0 && _producer is null)
+            {
+                sb.Append("#EXT-X-ENDLIST\n");
+            }
+
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>Gets a status snapshot for the web page.</summary>
+    /// <returns>Status object (serialized to JSON).</returns>
+    public object GetStatus()
+    {
+        lock (_lock)
+        {
+            var now = DateTime.UtcNow;
+            // Group consecutive segments of one continuous run (new item or seek = new group).
+            var groups = new List<List<Segment>>();
+            foreach (var seg in _published)
+            {
+                if (groups.Count == 0 || seg.Discontinuity || groups[^1][^1].QueueIndex != seg.QueueIndex || groups[^1][^1].Silence != seg.Silence)
+                {
+                    groups.Add(new List<Segment>());
+                }
+
+                groups[^1].Add(seg);
+            }
+
+            var timeline = new List<object>();
+            foreach (var group in groups)
+            {
+                var e = group[0].Entry;
+                timeline.Add(new
+                {
+                    fromSn = group[0].Sequence,
+                    toSn = group[^1].Sequence,
+                    index = group[0].QueueIndex + 1,
+                    itemId = e.ItemId.ToString("N"),
+                    title = e.Title,
+                    subtitle = e.Subtitle,
+                    imageItemId = e.ImageItemId?.ToString("N"),
+                    hasVideo = e.HasVideo,
+                    durationSeconds = e.DurationSeconds,
+                    starts = group.Select(s => Math.Round(s.SourceEnd - s.Duration, 2)).ToList(),
+                    airs = group.Select(s => new DateTimeOffset(s.Air, TimeSpan.Zero).ToUnixTimeMilliseconds()).ToList(),
+                    durs = group.Select(s => Math.Round(s.Duration, 3)).ToList(),
+                    position = group[^1].SourceEnd,
+                    silence = group[0].Silence
+                });
+            }
+
+            // Where the station is in its queue even when nothing is playing (paused, no listeners).
+            object? cursor = null;
+            if (Heard() is { } h)
+            {
+                cursor = Cursor(h.Segment.QueueIndex, h.Segment.Entry, h.Offset);
+            }
+            else if (_index < _queue.Count)
+            {
+                cursor = Cursor(_index, _queue[_index], _startOffset);
+            }
+
+            return new
+            {
+                id = _config.Id,
+                name = _config.Name,
+                mode = _config.IsVideo ? "Video" : "Audio",
+                state = _state,
+                error = _error,
+                ready = _published.Count >= 2 || (_finished && _published.Count > 0),
+                listeners = _listeners.Count(kv => now - kv.Value < ListenerTimeout),
+                queueLength = _queue.Count,
+                headSn = _published.Count > 0 ? _published[^1].Sequence : (long?)null,
+                latencySegments = ListenerLatencySegments,
+                segmentSeconds = _segmentSeconds,
+                serverTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                jumpId = _jumpId,
+                jumpSn = _jumpSn,
+                paused = _paused,
+                cursor,
+                timeline
+            };
+        }
+    }
+
+    private static object Cursor(int index, MediaEntry e, double position) => new
+    {
+        index = index + 1,
+        itemId = e.ItemId.ToString("N"),
+        title = e.Title,
+        subtitle = e.Subtitle,
+        imageItemId = e.ImageItemId?.ToString("N"),
+        hasVideo = e.HasVideo,
+        durationSeconds = e.DurationSeconds,
+        position = Math.Round(position, 2)
+    };
+
+    private async Task RunAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                lock (_lock)
+                {
+                    Tick();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "LAN Radio station {Station} loop error", _config.Id);
+                lock (_lock)
+                {
+                    _state = "Error";
+                    _error = ex.Message;
+                    KillProducer();
+                    _retryAfter = DateTime.UtcNow.AddSeconds(10);
+                }
+            }
+
+            try
+            {
+                await Task.Delay(200, ct).ConfigureAwait(false);
+            }
+            catch (TaskCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    private void Tick()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var stale in _listeners.Where(kv => now - kv.Value > ListenerTimeout).Select(kv => kv.Key).ToList())
+        {
+            _listeners.Remove(stale);
+        }
+
+        // Several commands in quick succession (dragging, repeated taps): only the last seek matters.
+        // Pause/resume for everyone is handled separately so a seek can't swallow it.
+        Command? last = null, pauseResume = null;
+        while (_commands.TryDequeue(out var cmd))
+        {
+            if (cmd.Name is "pause" or "resume")
+            {
+                pauseResume = cmd;
+            }
+            else
+            {
+                last = cmd;
+            }
+        }
+
+        // Pause for everyone = the station streams silence. Players keep "playing", so phones
+        // (iPhones especially) don't put the page to sleep, and Resume needs no tap on any device.
+        if (pauseResume?.Name == "pause" && !_paused)
+        {
+            if (Heard() is { } h)
+            {
+                _index = h.Segment.QueueIndex;
+                _startOffset = Math.Max(0, h.Offset - 1);
+            }
+            else if (_producer is { QueueIndex: >= 0 } p)
+            {
+                _index = p.QueueIndex;
+                _startOffset = p.StartOffset;
+            }
+
+            _paused = true;
+            _logger.LogInformation("LAN Radio station {Station}: paused for everyone", _config.Id);
+            SavePosition();
+            KillProducer();
+            DiscardPending();
+            MarkJump();
+            _state = "Paused";
+        }
+        else if (pauseResume?.Name == "resume" && _paused)
+        {
+            _paused = false;
+            _logger.LogInformation("LAN Radio station {Station}: resumed", _config.Id);
+            KillProducer();
+            DiscardPending();
+            MarkJump();
+            _finished = false;
+            _state = _idle ? "Idle" : "Starting";
+        }
+
+        var active = !_config.PauseWhenNoListeners || _listeners.Count > 0;
+        if (!active)
+        {
+            if (!_idle)
+            {
+                GoIdle();
+                _idle = true;
+            }
+
+            // Seeking while nobody listens just moves the start point.
+            if (last is not null && (_queue.Count > 0 || LoadQueue()))
+            {
+                HandleCommand(last);
+                SavePosition();
+            }
+
+            return;
+        }
+
+        if (_idle)
+        {
+            _idle = false;
+            _state = _paused ? "Paused" : "Starting";
+            _nextAir = default;
+        }
+
+        if (now < _retryAfter)
+        {
+            return;
+        }
+
+        if (_queue.Count == 0 && !LoadQueue())
+        {
+            _state = "Error";
+            _error = "The station's source has no playable items. Pick a playlist, album, folder or item in the dashboard.";
+            _retryAfter = now.AddSeconds(15);
+            return;
+        }
+
+        if (last is not null)
+        {
+            HandleCommand(last);
+        }
+
+        PollProducer();
+
+        if (_producer is null && (_paused || !_finished) && PendingSeconds() < _segmentSeconds + 1)
+        {
+            StartProducer();
+        }
+
+        Publish(now);
+
+        if (now - _lastSave > TimeSpan.FromSeconds(15))
+        {
+            SavePosition();
+        }
+    }
+
+    private bool LoadQueue()
+    {
+        var queue = _queueBuilder.Build(_config.SourceItemId);
+        if (queue.Count == 0)
+        {
+            return false;
+        }
+
+        if (_config.Shuffle)
+        {
+            for (var i = queue.Count - 1; i > 0; i--)
+            {
+                var j = _random.Next(i + 1);
+                (queue[i], queue[j]) = (queue[j], queue[i]);
+            }
+        }
+
+        _queue = queue;
+        _error = null;
+
+        if (_resumeItemId.HasValue)
+        {
+            var idx = _queue.FindIndex(e => e.ItemId == _resumeItemId.Value);
+            if (idx >= 0)
+            {
+                _index = idx;
+            }
+            else
+            {
+                _index = 0;
+                _startOffset = 0;
+            }
+
+            _resumeItemId = null;
+        }
+
+        if (_index >= _queue.Count)
+        {
+            _index = 0;
+            _startOffset = 0;
+        }
+
+        _logger.LogInformation("LAN Radio station {Station}: {Count} items queued", _config.Id, _queue.Count);
+        return true;
+    }
+
+    private void HandleCommand(Command cmd)
+    {
+        // Position the listeners are (approximately) hearing right now.
+        var heard = Heard();
+        var heardIndex = heard?.Segment.QueueIndex ?? _index;
+        var heardOffset = heard?.Offset ?? _startOffset;
+
+        switch (cmd.Name)
+        {
+            case "seek":
+                Jump(cmd.Index.HasValue ? cmd.Index.Value - 1 : heardIndex, Math.Max(0, cmd.Position ?? 0));
+                break;
+            case "next":
+                Jump(heardIndex + 1, 0);
+                break;
+            case "prev":
+                Jump(heardOffset > 15 ? heardIndex : heardIndex - 1, 0);
+                break;
+            case "back":
+                Jump(heardIndex, Math.Max(0, heardOffset - 30));
+                break;
+            case "forward":
+                Jump(heardIndex, heardOffset + 30);
+                break;
+            case "restart":
+                _queue.Clear();
+                _index = 0;
+                _startOffset = 0;
+                KillProducer();
+                DiscardPending();
+                _finished = false;
+                LoadQueue();
+                MarkJump();
+                break;
+        }
+    }
+
+    private void Jump(int index, double offset)
+    {
+        if (_queue.Count == 0)
+        {
+            return;
+        }
+
+        if (_paused)
+        {
+            // Paused: only move the resume point; the silence keeps playing.
+            index = ((index % _queue.Count) + _queue.Count) % _queue.Count;
+            _index = index;
+            _startOffset = offset;
+            _finished = false;
+            SavePosition();
+            return;
+        }
+
+        KillProducer();
+        DiscardPending();
+        _finished = false;
+
+        index = ((index % _queue.Count) + _queue.Count) % _queue.Count;
+        var duration = _queue[index].DurationSeconds;
+        if (duration.HasValue && offset >= duration.Value - 2)
+        {
+            index = (index + 1) % _queue.Count;
+            offset = 0;
+        }
+
+        _index = index;
+        _startOffset = offset;
+        MarkJump();
+    }
+
+    private void MarkJump()
+    {
+        // Drop the old audio from the live window as soon as the first new segment is ready
+        // (never leave the playlist empty: iPhone players treat that as end of stream).
+        // Players see the new jump id and reload, so everyone hears the new position together.
+        _clearOnPublish = true;
+        _jumpId++;
+        _jumpSn = _nextSequence;
+    }
+
+    private void GoIdle()
+    {
+        var state = _paused ? "Paused" : "Idle";
+        _logger.LogInformation("LAN Radio station {Station}: no listeners, stopping ({State})", _config.Id, state);
+        SavePosition();
+
+        // Resume from what listeners last heard, not from the encoder's read-ahead.
+        var heard = Heard();
+        if (heard is { } h)
+        {
+            _index = h.Segment.QueueIndex;
+            _startOffset = Math.Max(0, h.Offset - 5);
+        }
+        else if (_producer is { Silence: false })
+        {
+            _index = _producer.QueueIndex;
+            _startOffset = _producer.StartOffset;
+        }
+
+        KillProducer();
+        DiscardPending();
+        ClearPublished();
+        _clearOnPublish = false;
+        TrimExpired(0);
+        _state = state;
+    }
+
+    private double PendingSeconds() => _pending.Sum(s => s.Duration);
+
+    private void StartProducer()
+    {
+        if (_index >= _queue.Count)
+        {
+            _index = 0;
+        }
+
+        var entry = _queue[_index];
+        var id = ++_producerCounter;
+        var csv = Path.Combine(_workDir, $"p{id}.csv");
+        var psi = new ProcessStartInfo(_ffmpegPath())
+        {
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            RedirectStandardInput = false,
+            CreateNoWindow = true
+        };
+
+        var silence = _paused;
+        foreach (var arg in silence ? BuildSilenceArguments(id, csv) : BuildArguments(entry, _startOffset, id, csv))
+        {
+            psi.ArgumentList.Add(arg);
+        }
+
+        var producer = new Producer(id, _index, entry, _startOffset, csv) { Silence = silence };
+        var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        process.ErrorDataReceived += (_, e) => producer.AddLog(e.Data);
+        process.OutputDataReceived += (_, _) => { };
+
+        _logger.LogDebug("LAN Radio {Station}: ffmpeg {Args}", _config.Id, string.Join(' ', psi.ArgumentList));
+        try
+        {
+            process.Start();
+        }
+        catch (Exception ex)
+        {
+            process.Dispose();
+            throw new InvalidOperationException("Could not start ffmpeg at '" + psi.FileName + "': " + ex.Message, ex);
+        }
+
+        process.BeginErrorReadLine();
+        process.BeginOutputReadLine();
+        producer.Process = process;
+        _producer = producer;
+        if (silence)
+        {
+            _logger.LogInformation("LAN Radio station {Station}: paused, streaming silence", _config.Id);
+            return;
+        }
+
+        _state = "Playing";
+        _logger.LogInformation("LAN Radio station {Station}: playing {Title} from {Offset:0}s", _config.Id, entry.Title, _startOffset);
+    }
+
+    // While paused for everyone the station streams silence (in the station's own format), so
+    // every player keeps "playing": phones don't suspend the page, and Resume reaches them all.
+    private IEnumerable<string> BuildSilenceArguments(int id, string csv)
+    {
+        var seg = _segmentSeconds.ToString(CultureInfo.InvariantCulture);
+        var args = new List<string>
+        {
+            "-hide_banner", "-nostdin", "-loglevel", "error",
+            "-readrate", "1", "-readrate_initial_burst", (_segmentSeconds * (LeadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture),
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"
+        };
+
+        var audio = new[] { "-c:a", "aac", "-b:a", _config.AudioBitrateKbps.ToString(CultureInfo.InvariantCulture) + "k", "-ac", "2", "-ar", "48000" };
+        if (_config.IsVideo)
+        {
+            var h = Math.Min(720, Math.Clamp(_config.VideoMaxHeight, 144, 2160)) / 2 * 2;
+            var w = (h * 16 / 9) / 2 * 2;
+            args.AddRange(new[]
+            {
+                "-filter_complex", $"[0:a:0]asplit[a][w];[w]showwaves=s={w}x{h}:mode=cline:rate=25:colors=0x3a4552,format=yuv420p[v]",
+                "-map", "[v]", "-map", "[a]",
+                "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", "300k",
+                "-force_key_frames", "expr:gte(t,n_forced*" + seg + ")", "-sc_threshold", "0"
+            });
+        }
+        else
+        {
+            args.AddRange(new[] { "-map", "0:a:0" });
+        }
+
+        args.AddRange(audio);
+        args.AddRange(new[]
+        {
+            "-f", "segment", "-segment_time", seg, "-segment_time_delta", "0.05", "-segment_format", "mpegts",
+            "-segment_list", csv, "-segment_list_type", "csv", "-segment_list_flags", "+live",
+            Path.Combine(_workDir, $"p{id}_%05d.ts")
+        });
+        return args;
+    }
+
+    private IEnumerable<string> BuildArguments(MediaEntry entry, double offset, int id, string csv)
+    {
+        var seg = _segmentSeconds.ToString(CultureInfo.InvariantCulture);
+        var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", "error", "-fflags", "+genpts" };
+
+        // Read at real-time speed after a short burst, so the station has a small buffer
+        // that hides the gap while ffmpeg starts on the next item.
+        args.AddRange(new[] { "-readrate", "1", "-readrate_initial_burst", (_segmentSeconds * (LeadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture) });
+        if (offset > 0.5)
+        {
+            args.AddRange(new[] { "-ss", offset.ToString("0.###", CultureInfo.InvariantCulture) });
+        }
+
+        args.AddRange(new[] { "-i", entry.Path });
+
+        var audio = new[] { "-c:a", "aac", "-b:a", _config.AudioBitrateKbps.ToString(CultureInfo.InvariantCulture) + "k", "-ac", "2", "-ar", "48000" };
+
+        if (_config.IsVideo)
+        {
+            var height = Math.Clamp(_config.VideoMaxHeight, 144, 2160).ToString(CultureInfo.InvariantCulture);
+            var vb = Math.Clamp(_config.VideoBitrateKbps, 200, 50000);
+            string[] video =
+            {
+                "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
+                "-b:v", vb + "k", "-maxrate", vb + "k", "-bufsize", (vb * 2) + "k",
+                "-force_key_frames", "expr:gte(t,n_forced*" + seg + ")", "-sc_threshold", "0"
+            };
+
+            if (entry.HasVideo)
+            {
+                args.AddRange(new[] { "-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn" });
+                args.AddRange(new[] { "-vf", "scale=-2:'trunc(min(" + height + ",ih)/2)*2'" });
+                args.AddRange(video);
+                args.AddRange(audio);
+            }
+            else
+            {
+                // Audio item on a video station: draw a waveform so there is something to watch.
+                var h = Math.Min(720, Math.Clamp(_config.VideoMaxHeight, 144, 2160)) / 2 * 2;
+                var w = (h * 16 / 9) / 2 * 2;
+                args.AddRange(new[]
+                {
+                    "-filter_complex",
+                    $"[0:a:0]asplit[a][w];[w]showwaves=s={w}x{h}:mode=cline:rate=25:colors=0x00a4dc,format=yuv420p[v]",
+                    "-map", "[v]", "-map", "[a]", "-sn", "-dn"
+                });
+                args.AddRange(video);
+                args.AddRange(audio);
+            }
+        }
+        else
+        {
+            args.AddRange(new[] { "-map", "0:a:0", "-vn", "-sn", "-dn" });
+            args.AddRange(audio);
+        }
+
+        args.AddRange(new[]
+        {
+            "-f", "segment",
+            "-segment_time", seg,
+            "-segment_time_delta", "0.05",
+            "-segment_format", "mpegts",
+            "-segment_list", csv,
+            "-segment_list_type", "csv",
+            "-segment_list_flags", "+live",
+            Path.Combine(_workDir, $"p{id}_%05d.ts")
+        });
+
+        return args;
+    }
+
+    private void PollProducer()
+    {
+        var p = _producer;
+        if (p is null)
+        {
+            return;
+        }
+
+        var exited = p.Process?.HasExited ?? true;
+        ReadSegments(p);
+        if (!exited)
+        {
+            return;
+        }
+
+        p.Process?.WaitForExit(); // flush async stderr
+        ReadSegments(p);
+        var code = p.Process?.ExitCode ?? -1;
+        _producer = null;
+        TryDelete(p.CsvPath);
+
+        if (p.Silence)
+        {
+            // Filler never ends on its own; if it died, the next tick starts another.
+            if (p.SegmentCount == 0)
+            {
+                _logger.LogWarning("LAN Radio station {Station}: silence encoder failed (exit {Code}): {Log}", _config.Id, code, p.LogTail());
+                _retryAfter = DateTime.UtcNow.AddSeconds(5);
+            }
+
+            p.Process?.Dispose();
+            return;
+        }
+
+        if (p.SegmentCount == 0)
+        {
+            _consecutiveFailures++;
+            _logger.LogWarning("LAN Radio station {Station}: ffmpeg failed on {Path} (exit {Code}): {Log}", _config.Id, p.Entry.Path, code, p.LogTail());
+            _error = "Could not play \"" + p.Entry.Title + "\": " + p.LogTail();
+            if (_consecutiveFailures >= Math.Min(_queue.Count, 5))
+            {
+                _state = "Error";
+                _retryAfter = DateTime.UtcNow.AddSeconds(30);
+                _consecutiveFailures = 0;
+            }
+        }
+        else
+        {
+            _consecutiveFailures = 0;
+            _error = null;
+            if (code != 0)
+            {
+                _logger.LogWarning("LAN Radio station {Station}: ffmpeg exited with {Code} on {Path}: {Log}", _config.Id, code, p.Entry.Path, p.LogTail());
+            }
+        }
+
+        p.Process?.Dispose();
+
+        // Advance to the next item.
+        _startOffset = 0;
+        _index = p.QueueIndex + 1;
+        if (_index >= _queue.Count)
+        {
+            if (_config.Loop)
+            {
+                _index = 0;
+                if (_config.Shuffle)
+                {
+                    _queue.Clear(); // reshuffle on the next tick
+                }
+            }
+            else
+            {
+                _finished = true;
+                _state = "Finished";
+            }
+        }
+    }
+
+    private void ReadSegments(Producer p)
+    {
+        if (!File.Exists(p.CsvPath))
+        {
+            return;
+        }
+
+        string text;
+        try
+        {
+            using var fs = new FileStream(p.CsvPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(fs);
+            text = reader.ReadToEnd();
+        }
+        catch (IOException)
+        {
+            return;
+        }
+
+        var lines = text.Split('\n');
+
+        // The last element is either empty or a line still being written.
+        for (var i = p.LinesRead; i < lines.Length - 1; i++)
+        {
+            var parts = lines[i].Trim().Split(',');
+            p.LinesRead = i + 1;
+            if (parts.Length < 3
+                || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var start)
+                || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var end))
+            {
+                continue;
+            }
+
+            var duration = end - start;
+            if (duration <= 0.05)
+            {
+                TryDelete(Path.Combine(_workDir, parts[0]));
+                continue;
+            }
+
+            _pending.Enqueue(new Segment
+            {
+                FileName = parts[0],
+                Duration = duration,
+                Discontinuity = p.SegmentCount == 0,
+                QueueIndex = p.QueueIndex,
+                Entry = p.Entry,
+                SourceEnd = p.StartOffset + end,
+                Silence = p.Silence
+            });
+            p.SegmentCount++;
+        }
+    }
+
+    // Every segment gets an "air time": the wall-clock moment listeners should start hearing it.
+    // Air times run continuously at real-time speed. A segment is published LeadSegments ahead of
+    // its air time so players have it buffered, and players lock their position to the server
+    // clock (via EXT-X-PROGRAM-DATE-TIME), so all devices play the same audio at the same moment.
+    private void Publish(DateTime now)
+    {
+        while (_pending.Count > 0)
+        {
+            var seg = _pending.Peek();
+            if (_clearOnPublish)
+            {
+                ClearPublished();
+                _clearOnPublish = false;
+            }
+
+            if (_nextAir == default || _nextAir < now.AddSeconds(1))
+            {
+                // Fresh start, after a seek, or ffmpeg fell behind: (re)start the clock just ahead of now.
+                _nextAir = now.AddSeconds(1.5);
+            }
+
+            if (now < _nextAir.AddSeconds(-LeadSegments * _segmentSeconds))
+            {
+                break;
+            }
+
+            _pending.Dequeue();
+            seg.Sequence = _nextSequence++;
+            seg.Air = _nextAir;
+            _nextAir = _nextAir.AddSeconds(seg.Duration);
+            _published.Add(seg);
+            if (_state == "Starting")
+            {
+                _state = "Playing";
+            }
+
+            while (_published.Count > WindowSize)
+            {
+                RemoveOldest();
+            }
+
+            TrimExpired(KeepExpired);
+        }
+    }
+
+    private void RemoveOldest()
+    {
+        var old = _published[0];
+        _published.RemoveAt(0);
+        if (old.Discontinuity)
+        {
+            _discontinuitySequence++;
+        }
+
+        _expired.Enqueue(old);
+    }
+
+    private void ClearPublished()
+    {
+        while (_published.Count > 0)
+        {
+            RemoveOldest();
+        }
+
+        _nextAir = default;
+    }
+
+    /// <summary>The segment listeners are hearing now, and how far into its item that is.</summary>
+    private (Segment Segment, double Offset)? Heard()
+    {
+        var now = DateTime.UtcNow;
+        Segment? h = null;
+        foreach (var s in _published)
+        {
+            if (s.Air <= now && !s.Silence)
+            {
+                h = s;
+            }
+        }
+
+        h ??= _published.FirstOrDefault(s => !s.Silence);
+        if (h is null)
+        {
+            return null;
+        }
+
+        var into = Math.Clamp((now - h.Air).TotalSeconds, 0, h.Duration);
+        return (h, h.SourceEnd - h.Duration + into);
+    }
+
+    private void TrimExpired(int keep)
+    {
+        while (_expired.Count > keep)
+        {
+            TryDelete(Path.Combine(_workDir, _expired.Dequeue().FileName));
+        }
+    }
+
+    private void DiscardPending()
+    {
+        while (_pending.Count > 0)
+        {
+            TryDelete(Path.Combine(_workDir, _pending.Dequeue().FileName));
+        }
+    }
+
+    private void KillProducer()
+    {
+        var p = _producer;
+        if (p is null)
+        {
+            return;
+        }
+
+        _producer = null;
+        try
+        {
+            if (p.Process is { HasExited: false })
+            {
+                p.Process.Kill(true);
+                p.Process.WaitForExit(3000);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
+
+        p.Process?.Dispose();
+        ReadSegmentsToDiscard(p);
+        TryDelete(p.CsvPath);
+    }
+
+    private void ReadSegmentsToDiscard(Producer p)
+    {
+        // Delete any segment files the killed process left behind.
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(_workDir, $"p{p.Id}_*.ts"))
+            {
+                if (!_published.Any(s => s.FileName == Path.GetFileName(f)) && !_expired.Any(s => s.FileName == Path.GetFileName(f)))
+                {
+                    TryDelete(f);
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private void SavePosition()
+    {
+        _lastSave = DateTime.UtcNow;
+        Guid itemId;
+        double offset;
+        if (Heard() is { } heard)
+        {
+            itemId = heard.Segment.Entry.ItemId;
+            offset = Math.Max(0, heard.Offset - 5);
+        }
+        else if (_paused && _index < _queue.Count)
+        {
+            itemId = _queue[_index].ItemId;
+            offset = _startOffset;
+        }
+        else
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
+            var json = JsonSerializer.Serialize(new SavedPosition { ItemId = itemId, Offset = offset });
+            File.WriteAllText(_statePath, json);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "LAN Radio: could not save position");
+        }
+    }
+
+    private void LoadSavedPosition()
+    {
+        try
+        {
+            if (File.Exists(_statePath))
+            {
+                var saved = JsonSerializer.Deserialize<SavedPosition>(File.ReadAllText(_statePath));
+                if (saved is not null)
+                {
+                    _resumeItemId = saved.ItemId;
+                    _startOffset = saved.Offset;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException)
+        {
+            _logger.LogDebug(ex, "LAN Radio: could not read saved position");
+        }
+    }
+
+    private void ResetWorkDir()
+    {
+        TryDeleteDirectory(_workDir);
+        Directory.CreateDirectory(_workDir);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private sealed class Segment
+    {
+        public long Sequence { get; set; }
+
+        public string FileName { get; init; } = string.Empty;
+
+        public double Duration { get; init; }
+
+        public bool Discontinuity { get; init; }
+
+        public int QueueIndex { get; init; }
+
+        public Guid ItemId => Entry.ItemId;
+
+        public MediaEntry Entry { get; init; } = new();
+
+        public double SourceEnd { get; init; }
+
+        public DateTime Air { get; set; }
+
+        /// <summary>Gets a value indicating whether this is filler silence streamed while paused.</summary>
+        public bool Silence { get; init; }
+    }
+
+    private sealed class Producer
+    {
+        private readonly Queue<string> _log = new();
+
+        public Producer(int id, int queueIndex, MediaEntry entry, double startOffset, string csvPath)
+        {
+            Id = id;
+            QueueIndex = queueIndex;
+            Entry = entry;
+            StartOffset = startOffset;
+            CsvPath = csvPath;
+        }
+
+        public int Id { get; }
+
+        public int QueueIndex { get; }
+
+        public MediaEntry Entry { get; }
+
+        public double StartOffset { get; }
+
+        public string CsvPath { get; }
+
+        public bool Silence { get; init; }
+
+        public Process? Process { get; set; }
+
+        public int LinesRead { get; set; }
+
+        public int SegmentCount { get; set; }
+
+        public void AddLog(string? line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                return;
+            }
+
+            lock (_log)
+            {
+                _log.Enqueue(line);
+                while (_log.Count > 8)
+                {
+                    _log.Dequeue();
+                }
+            }
+        }
+
+        public string LogTail()
+        {
+            lock (_log)
+            {
+                return _log.Count == 0 ? "(no output)" : string.Join(" | ", _log);
+            }
+        }
+    }
+
+    private sealed record Command(string Name, int? Index, double? Position);
+
+    private sealed class SavedPosition
+    {
+        public Guid ItemId { get; set; }
+
+        public double Offset { get; set; }
+    }
+}

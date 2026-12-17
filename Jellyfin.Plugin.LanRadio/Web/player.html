@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>LAN Radio</title>
+<style>
+  :root { --bg:#101418; --card:#1a2027; --card2:#232b34; --fg:#eef2f5; --muted:#93a1ad; --accent:#00a4dc; --live:#e5484d; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; min-height:100%; background:var(--bg); color:var(--fg);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-tap-highlight-color:transparent; }
+  main { max-width:520px; margin:0 auto; padding:max(16px, env(safe-area-inset-top)) 20px 32px; display:flex; flex-direction:column; gap:16px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  header a { color:var(--muted); text-decoration:none; font-size:14px; }
+  .station { font-weight:650; font-size:18px; }
+  .badge { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; letter-spacing:.06em;
+    text-transform:uppercase; color:var(--muted); }
+  .badge.on { color:var(--live); }
+  .dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .badge.on .dot { animation:pulse 1.6s infinite; }
+  @keyframes pulse { 50% { opacity:.25; } }
+  .art { position:relative; width:min(100%, 360px); align-self:center; aspect-ratio:1/1; border-radius:18px; overflow:hidden;
+    background:var(--card) center/cover no-repeat; box-shadow:0 18px 50px rgba(0,0,0,.45); display:grid; place-items:center; }
+  .art.video { width:100%; aspect-ratio:16/9; background-color:#000; }
+  .art .ph { font-size:72px; opacity:.25; }
+  video { width:100%; height:100%; background:#000; display:none; }
+  .art.video video { display:block; }
+  .art.video .ph { display:none; }
+  .np h1 { margin:0; font-size:21px; line-height:1.25; }
+  .np p { margin:4px 0 0; color:var(--muted); font-size:14px; }
+  .chapter { margin-top:6px; color:var(--accent); font-size:14px; font-weight:600; min-height:18px; }
+
+  .scrub { position:relative; }
+  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:32px; background:transparent; margin:0; touch-action:none; }
+  input[type=range]::-webkit-slider-runnable-track { height:6px; border-radius:3px;
+    background:linear-gradient(to right, var(--accent) var(--p,0%), #2a323b var(--p,0%)); }
+  input[type=range]::-moz-range-track { height:6px; border-radius:3px; background:#2a323b; }
+  input[type=range]::-moz-range-progress { height:6px; border-radius:3px; background:var(--accent); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:#fff; margin-top:-8px;
+    box-shadow:0 1px 6px rgba(0,0,0,.5); }
+  input[type=range]::-moz-range-thumb { width:22px; height:22px; border-radius:50%; background:#fff; border:0; }
+  input[type=range]:disabled::-webkit-slider-thumb { background:#55606b; }
+  .times { display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+  .times button.time { color:var(--fg); font-weight:600; padding:4px 8px; margin-left:-8px; border-radius:8px; background:var(--card); }
+  .preview { position:absolute; bottom:38px; left:0; transform:translateX(-50%); background:#fff; color:#101418; font-weight:700;
+    padding:6px 10px; border-radius:10px; font-size:14px; white-space:nowrap; pointer-events:none; display:none; text-align:center; }
+  .preview small { display:block; font-weight:500; color:#445; max-width:220px; overflow:hidden; text-overflow:ellipsis; }
+
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+  .controls { display:flex; align-items:center; justify-content:center; gap:22px; }
+  .controls2 { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .ctl { width:56px; height:56px; border-radius:50%; display:grid; place-items:center; font-size:14px; font-weight:700; color:var(--fg); background:var(--card); }
+  .sm { height:44px; min-width:44px; padding:0 12px; border-radius:22px; display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    font-size:13px; font-weight:650; background:var(--card); }
+  .ctl:active, .sm:active { transform:scale(.94); background:var(--card2); }
+  [hidden] { display:none !important; }
+  .play { width:84px; height:84px; border-radius:50%; background:var(--accent); color:#fff; display:grid; place-items:center;
+    box-shadow:0 8px 24px rgba(0,164,220,.4); }
+  .play:active { transform:scale(.96); }
+  .play:disabled { opacity:.35; box-shadow:none; cursor:default; }
+  .connect { width:100%; height:48px; border-radius:24px; font-weight:650; font-size:16px; color:#fff; background:var(--accent); }
+  .connect.on { background:var(--card); color:var(--fg); border:1px solid #2f3944; }
+  .connect:active { transform:scale(.98); }
+  .playLabel { text-align:center; font-size:14px; font-weight:650; color:var(--fg); margin-top:-6px; min-height:18px; }
+  .banner { background:#3a2a05; color:#ffd479; border:1px solid #6b4e0c; border-radius:12px; padding:12px 14px; font-weight:650; text-align:center; }
+  .play svg { width:36px; height:36px; fill:currentColor; }
+  .sm svg, .ctl svg { width:20px; height:20px; fill:currentColor; }
+  .status { text-align:center; color:var(--muted); font-size:14px; min-height:20px; }
+  .status.err { color:#ff8a8a; }
+
+  .list { background:var(--card); border-radius:14px; overflow:hidden; }
+  .list h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0; padding:12px 16px 6px; }
+  .list .rows { max-height:50vh; overflow:auto; -webkit-overflow-scrolling:touch; }
+  .row { display:flex; justify-content:space-between; gap:12px; width:100%; text-align:left; padding:12px 16px; border-top:1px solid #232b34; font-size:15px; }
+  .row span:last-child { color:var(--muted); font-variant-numeric:tabular-nums; flex:none; }
+  .row.cur { color:var(--accent); font-weight:650; }
+  .row:active { background:var(--card2); }
+  .sheetBack { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; }
+  .sheet { position:fixed; left:0; right:0; bottom:0; max-width:520px; margin:0 auto; max-height:78vh; overflow-y:auto; -webkit-overflow-scrolling:touch;
+           overscroll-behavior:contain; background:var(--card); border-radius:18px 18px 0 0; z-index:21; padding-bottom:env(safe-area-inset-bottom); box-shadow:0 -8px 30px rgba(0,0,0,.5); }
+  .sheet .rows { max-height:none; overflow:visible; }
+  .sheetHead { position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:center; padding:10px 10px 10px 16px;
+               background:var(--card); border-bottom:1px solid #232b34; font-weight:650; }
+  body.sheetOpen { overflow:hidden; }
+  .foot { text-align:center; color:var(--muted); font-size:12px; }
+  .spin { width:30px; height:30px; border:3px solid rgba(255,255,255,.35); border-top-color:#fff; border-radius:50%; animation:spin .9s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <div class="station" id="station">LAN Radio</div>
+      <span class="badge" id="badge"><span class="dot"></span><span id="badgeText">Off air</span></span>
+    </div>
+    <a href="../">All stations</a>
+  </header>
+
+  <div class="banner" id="banner" hidden>⏸ Paused for everyone. Anyone can press Resume.</div>
+
+  <div class="art" id="art">
+    <span class="ph">📻</span>
+    <video id="video" playsinline webkit-playsinline preload="none"></video>
+  </div>
+  <audio id="audio" preload="none"></audio>
+
+  <section class="np">
+    <h1 id="title">&nbsp;</h1>
+    <p id="subtitle">&nbsp;</p>
+    <div class="chapter" id="chapter"></div>
+  </section>
+
+  <div class="scrub">
+    <div class="preview" id="preview"></div>
+    <input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="Position">
+    <div class="times">
+      <button class="time" id="pos" title="Go to a time">0:00</button>
+      <span id="count"></span>
+      <span id="dur"></span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="ctl" id="back" title="Back 30 seconds">−30</button>
+    <button class="play" id="play" title="Pause for everyone" disabled><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+    <button class="ctl" id="fwd" title="Forward 30 seconds">+30</button>
+  </div>
+  <div class="playLabel" id="playLabel"></div>
+
+  <button class="connect" id="connect">Tune in on this device</button>
+
+  <div class="controls2" id="controls2">
+    <button class="sm" id="prev" title="Previous chapter"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+    <button class="sm" id="back5" title="Back 5 minutes">−5m</button>
+    <button class="sm" id="listBtn" title="Chapters"><svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z"/></svg><span id="listLabel">Chapters</span></button>
+    <button class="sm" id="fwd5" title="Forward 5 minutes">+5m</button>
+    <button class="sm" id="next" title="Next chapter"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+  </div>
+
+  <div class="status" id="status"></div>
+
+  <div class="sheetBack" id="sheetBack" hidden></div>
+  <div class="sheet" id="sheet" hidden role="dialog" aria-label="Chapters">
+    <div class="sheetHead"><span id="sheetTitle">Chapters</span><button class="sm" id="sheetClose">Done</button></div>
+    <div class="list" id="chapterList" hidden>
+      <h2 id="chapterHead">Chapters</h2>
+      <div class="rows" id="chapterRows"></div>
+    </div>
+    <div class="list" id="partList" hidden>
+      <h2>Parts</h2>
+      <div class="rows" id="partRows"></div>
+    </div>
+  </div>
+
+  <div class="foot">Everyone tuned in hears the same live stream. Seeking moves it for everyone.<br><span id="sync"></span></div>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const PLAY = '<path d="M8 5v14l11-7z"/>';
+  const PAUSE = '<path d="M7 5h4v14H7zm6 0h4v14h-4z"/>';
+  let cid = localStorage.getItem('lanradio-client');
+  if (!cid) { cid = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('lanradio-client', cid); }
+
+  let st = null, listening = false, hls = null, media = null, starting = false, lastMetaKey = '';
+  let lastJumpId = null;
+  let dragging = false, seekTarget = null, listOpen = false, queue = null;
+  const chapters = {};                                       // itemId -> [{name,start}]
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const fmt = s => { if (s == null || !isFinite(s)) return ''; s = Math.max(0, Math.floor(s));
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+  const img = id => id ? `../../Items/${id}/Images/Primary?maxHeight=640&quality=90` : '';
+  const liveUrl = () => `live.m3u8?c=${encodeURIComponent(cid)}`;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function setStatus(text, err) { $('status').textContent = text || ''; $('status').className = 'status' + (err ? ' err' : ''); }
+
+  // ---------- shared clock ----------
+  // Every segment has an air time on the server clock. Each device estimates its offset to
+  // the server clock and keeps its playback position locked to "now", so all devices match.
+  let clockOffset = 0, clockSamples = [];
+  const serverNow = () => Date.now() + clockOffset;
+  function addClockSample(t0, t1, serverTime) {
+    clockSamples.push({ rtt: t1 - t0, off: serverTime - (t0 + t1) / 2 });
+    if (clockSamples.length > 12) clockSamples.shift();
+    clockOffset = clockSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a)).off; // lowest-latency sample is most accurate
+  }
+
+  // ---------- where are we? ----------
+  function heard() {
+    const s = st && st.station; if (!s) return null;
+    const tl = (s.timeline || []).filter(g => !g.silence);
+    if (s.state === 'Paused' || !tl.length) {
+      // Nothing audible: show where the station will continue from.
+      seekTarget = null;
+      return s.cursor ? { ...s.cursor, pos: s.cursor.position } : null;
+    }
+    if (seekTarget && Date.now() - seekTarget.at < 20000) {
+      const g = tl.find(t => t.index === seekTarget.index) || tl[tl.length - 1];
+      return { ...g, index: seekTarget.index, pos: seekTarget.pos, pendingSeek: true };
+    }
+    const now = serverNow();
+    let best = null, bi = 0;
+    for (const g of tl) g.airs.forEach((a, i) => { if (a <= now) { best = g; bi = i; } });
+    if (!best) return { ...tl[0], pos: tl[0].starts[0] };
+    return { ...best, pos: best.starts[bi] + Math.min(best.durs[bi], (now - best.airs[bi]) / 1000) };
+  }
+
+  // Media time this player should be at right now (may be before the first segment if the
+  // new audio hasn't aired yet), or null if unknown. Sets firstStart for the hls.js path.
+  let firstStart = 0;
+  function desiredTime() {
+    const target = serverNow();
+    if (hls) {
+      const lvl = hls.levels && hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : 0];
+      const frags = lvl && lvl.details && lvl.details.fragments;
+      if (!frags || !frags.length || frags[0].programDateTime == null) return null;
+      firstStart = frags[0].start;
+      if (target < frags[0].programDateTime) return frags[0].start - (frags[0].programDateTime - target) / 1000;
+      let f = frags[0];
+      for (const x of frags) if (x.programDateTime != null && x.programDateTime <= target) f = x;
+      return f.start + Math.min(f.duration, (target - f.programDateTime) / 1000);
+    }
+    if (mode === 'native' && nativeSamples.length >= 3) {
+      // The freshest sample is the largest (a player that hasn't reloaded the playlist yet
+      // sees an older window start, which only makes its sample smaller).
+      const c = Math.max(...nativeSamples.map(s => s.c));
+      return (target - nativeBase) / 1000 + c;
+    }
+    return null;
+  }
+
+  // Built-in players (iPhone) don't report which segment they're on, and their clock readings
+  // proved unreliable. Instead, map media time to air time using the start of the player's
+  // playlist window (seekable.start) and the air time of the server's first segment.
+  let nativeSamples = [], nativeBase = 0;
+  function sampleNative() {
+    if (mode !== 'native' || !media || !st || media.seeking || !media.seekable.length || !st.station.timeline.length) return;
+    const firstAir = st.station.timeline[0].airs[0];
+    if (!nativeBase) nativeBase = firstAir;
+    nativeSamples.push({ at: Date.now(), c: media.seekable.start(0) - (firstAir - nativeBase) / 1000 });
+    const cutoff = Date.now() - 45000;
+    nativeSamples = nativeSamples.filter(s => s.at >= cutoff).slice(-20);
+  }
+
+  // mode: 'mse' = hls.js (precise; seeks are exact), 'native' = iPhone/iPad WebKit player
+  // (clock readings are noisier and seeks are coarse, so correct gently), 'none' = can't sync.
+  let mode = 'none', lastHardSeek = 0, waitTimer = null, attachAt = 0;
+  let nativeHist = [], nativeBroken = false, seekCheck = null, rateState = 1;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function setRate(r) { if (media.playbackRate !== r) media.playbackRate = r; }
+  function showSync(drift, note, how) {
+    $('sync').textContent = note || (drift == null ? '' :
+      `Synced to the station clock (${drift >= 0 ? '+' : '−'}${Math.abs(drift).toFixed(2)}s, ${how || 'precise player'})`);
+  }
+  function resetSync() {
+    nativeHist = []; seekCheck = null; rateState = 1; nativeSamples = []; nativeBase = 0;
+    if (waitTimer) { clearTimeout(waitTimer); waitTimer = null; }
+  }
+
+  function syncTick() {
+    if (!listening || !media || starting || reloading || waitTimer || media.paused || media.seeking || media.readyState < 3) return;
+    if (mode === 'none') { showSync(null, 'Playing (this browser cannot sync to the station clock)'); return; }
+    const want = desiredTime();
+    if (want == null) {
+      showSync(null, mode === 'native' && Date.now() - attachAt > 12000
+        ? 'Playing with the built-in player (sync unavailable on this device)' : 'Syncing…');
+      return;
+    }
+    const drift = media.currentTime - want; // positive = this device is ahead
+
+    if (mode === 'mse') {
+      if (want < firstStart - 0.05) {
+        // The new audio (after a seek) airs a moment from now: wait for it instead of starting early.
+        const wait = firstStart - want;
+        media.currentTime = firstStart;
+        media.pause();
+        waitTimer = setTimeout(() => { waitTimer = null; if (listening && wantPlay) media.play().catch(() => { }); }, wait * 1000);
+        return;
+      }
+      if (Math.abs(drift) > 0.4 && Date.now() - lastHardSeek > 2000) {
+        lastHardSeek = Date.now(); setRate(1); media.currentTime = want + 0.05;
+      } else if (Math.abs(drift) > 0.03) {
+        setRate(1 - clamp(drift * 0.2, -0.05, 0.05));
+      } else {
+        setRate(1);
+      }
+      showSync(drift);
+      return;
+    }
+
+    // native (built-in player): judge on the median of recent readings and ignore noisy ones.
+    nativeHist.push(drift);
+    if (nativeHist.length > 6) nativeHist.shift();
+    const sorted = [...nativeHist].sort((a, b) => a - b);
+    const med = sorted[sorted.length >> 1], spread = sorted[sorted.length - 1] - sorted[0];
+    if (seekCheck && Date.now() > seekCheck.at) {
+      // A correction jump that didn't help means this device's readings can't be trusted.
+      if (Math.abs(med) > 1 && Math.sign(med) === seekCheck.sign) nativeBroken = true;
+      seekCheck = null;
+    }
+    if (nativeBroken) { setRate(1); showSync(null, 'Playing (sync unavailable on this device)'); return; }
+    if (nativeHist.length < 4 || spread > 0.6) { showSync(med, null, 'built-in player, measuring'); return; }
+    if (Math.abs(med) > 0.8 && Date.now() - lastHardSeek > 12000) {
+      lastHardSeek = Date.now(); setRate(1); rateState = 1;
+      media.currentTime = Math.max(0, media.currentTime - med);
+      nativeHist = []; seekCheck = { at: Date.now() + 8000, sign: Math.sign(med) };
+      return;
+    }
+    // Change speed in one small step and hold it (constant rate changes upset the iPhone player).
+    if (rateState === 1 && Math.abs(med) > 0.15) rateState = med > 0 ? 0.96 : 1.04;
+    else if (rateState !== 1 && (Math.abs(med) < 0.04 || (rateState < 1) !== (med > 0))) rateState = 1;
+    setRate(rateState);
+    showSync(med, null, 'built-in player');
+  }
+
+  function chapterAt(list, pos) {
+    let cur = -1;
+    for (let i = 0; i < list.length; i++) if (list[i].start <= pos + 0.5) cur = i;
+    return cur;
+  }
+
+  // ---------- status polling ----------
+  async function poll() {
+    try {
+      const t0 = Date.now();
+      const r = await fetch(`status?c=${encodeURIComponent(cid)}&listening=${listening}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status === 403 ? 'This station is only available on the local network.' : 'Station unavailable (' + r.status + ')');
+      st = await r.json();
+      addClockSample(t0, Date.now(), st.station.serverTime);
+      sampleNative();
+      checkJump();
+      render();
+    } catch (e) { setStatus(e.message, true); }
+  }
+
+  function checkJump() {
+    const s = st.station;
+    if (lastJumpId === null || !listening || !media) {
+      if (lastJumpId !== null && s.jumpId !== lastJumpId && s.headSn >= s.jumpSn) seekTarget = null;
+      lastJumpId = s.jumpId; return;
+    }
+    if (s.jumpId === lastJumpId || s.headSn == null || s.headSn < s.jumpSn) return;
+    // The station jumped (seek/skip): reload so the old buffered audio is dropped.
+    lastJumpId = s.jumpId; seekTarget = null;
+    reloadPlayer();
+  }
+
+  let reloading = false;
+  async function reloadPlayer() {
+    if (!media || reloading) return;
+    reloading = true;
+    try {
+      if (hls && mode === 'mse' && !media.paused) { softJump(); return; }
+      if (hls) { hls.destroy(); hls = null; }
+      await attach();
+      if (wantPlay) await media.play();
+    } catch (_) { }
+    finally { reloading = false; }
+  }
+
+  // Follow a jump inside the running player. Android (and other) browsers won't START media in a
+  // background tab, so a phone in someone's pocket must never tear its player down: drop the old
+  // buffered audio and let hls.js fetch the new segments from the refreshed playlist.
+  function softJump() {
+    resetSync();
+    const t = media.currentTime;
+    hls.stopLoad();
+    hls.trigger(Hls.Events.BUFFER_FLUSHING, { startOffset: t + 0.05, endOffset: Number.POSITIVE_INFINITY, type: null });
+    hls.startLoad(t + 0.05);
+  }
+
+  // Prefer hls.js everywhere (including iPhone via ManagedMediaSource on iOS 17.1+): it exposes
+  // each segment's air time, so sync is exact. Fall back to the browser's built-in HLS player.
+  // ?player=native or ?player=hlsjs forces one (remembered on this device).
+  async function attach() {
+    media.playbackRate = 1;
+    media.preservesPitch = true;
+    resetSync();
+    attachAt = Date.now();
+    const q = new URLSearchParams(location.search).get('player');
+    if (q) localStorage.setItem('lanradio-player', q);
+    const pref = q || localStorage.getItem('lanradio-player') || 'auto';
+    const canNative = !!media.canPlayType('application/vnd.apple.mpegurl');
+    if (pref !== 'native') {
+      if (!window.Hls) { try { await loadScript(st.hlsJsUrl); } catch (e) { if (!canNative) throw e; } }
+    }
+    if (pref !== 'native' && window.Hls && Hls.isSupported()) {
+      mode = 'mse';
+      if (!window.MediaSource && window.ManagedMediaSource) media.disableRemotePlayback = true; // required for MMS on iPhone
+      hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 30, maxLiveSyncPlaybackRate: 1 });
+      hls.on(Hls.Events.ERROR, (_, d) => {
+        if (!d.fatal || !hls) return;
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+        else setTimeout(() => hls && hls.startLoad(), 1500);
+      });
+      hls.loadSource(liveUrl());
+      hls.attachMedia(media);
+      return;
+    }
+    if (canNative) { mode = 'native'; media.src = liveUrl(); return; }
+    throw new Error('This browser cannot play HLS streams.');
+  }
+
+  // ---------- rendering ----------
+  function render() {
+    if (!st) return;
+    const s = st.station, ctl = st.allowControls;
+    document.title = s.name + ' · LAN Radio';
+    $('station').textContent = s.name;
+    const onAir = s.state === 'Playing' || s.state === 'Starting';
+    $('badge').className = 'badge' + (onAir ? ' on' : '');
+    $('badgeText').textContent = (onAir ? 'Live' : s.state === 'Idle' ? 'Waiting for listeners' : s.state)
+      + (s.listeners ? ` · ${s.listeners} listening` : '');
+    updateButtons();
+    for (const id of ['back', 'fwd']) $(id).hidden = !ctl;
+    $('controls2').hidden = !ctl;
+    $('seek').disabled = !ctl;
+    $('art').classList.toggle('video', s.mode === 'Video' && listening);
+
+    const e = heard();
+    if (!e) {
+      if (s.state === 'Idle') {
+        $('title').textContent = 'Press play to tune in';
+        $('subtitle').textContent = 'The station starts when someone listens and remembers where it left off.';
+      }
+      if (s.error) setStatus(s.error, true);
+      return;
+    }
+
+    if (!chapters[e.itemId]) loadChapters(e.itemId);
+    if (s.queueLength > 1 && !queue) loadQueue();
+    const ch = chapters[e.itemId] || [];
+    const ci = chapterAt(ch, e.pos);
+    const dur = e.durationSeconds || 0;
+
+    $('title').textContent = e.title;
+    $('subtitle').textContent = e.subtitle || ' ';
+    $('chapter').textContent = ci >= 0 ? `${ch[ci].name}  ·  ${ci + 1} of ${ch.length}` : '';
+    $('count').textContent = s.queueLength > 1 ? `Part ${e.index} of ${s.queueLength}` : (e.pendingSeek ? 'Jumping…' : '');
+    $('dur').textContent = dur ? '−' + fmt(dur - e.pos) : '';
+    if (!dragging) {
+      $('pos').textContent = fmt(e.pos);
+      $('seek').max = Math.max(1, Math.floor(dur || e.pos + 1));
+      $('seek').value = Math.floor(e.pos);
+      paintSeek();
+    }
+
+    const hasCh = ch.length > 1, hasParts = s.queueLength > 1;
+    $('listBtn').hidden = !hasCh && !hasParts;
+    $('listLabel').textContent = hasCh ? 'Chapters' : 'Parts';
+    $('prev').title = hasCh ? 'Previous chapter' : 'Previous part';
+    $('next').title = hasCh ? 'Next chapter' : 'Next part';
+    renderLists(e, ch, ci);
+
+    if (s.mode !== 'Video' || !listening) $('art').style.backgroundImage = e.imageItemId ? `url("${img(e.imageItemId)}")` : '';
+    $('video').poster = img(e.imageItemId);
+    updateMediaSession(e, s, ch, ci);
+    if (s.error) setStatus(s.error, true);
+  }
+
+  let listKey = '', scrollToCurrent = false;
+  function renderLists(e, ch, ci) {
+    const key = [listOpen, e.itemId, ci, e.index, ch.length, queue ? queue.length : 0].join('|');
+    if (key === listKey) return;
+    listKey = key;
+    const hasCh = ch.length > 1, hasParts = !!queue && queue.length > 1;
+    $('sheet').hidden = $('sheetBack').hidden = !listOpen;
+    document.body.classList.toggle('sheetOpen', listOpen);
+    $('chapterList').hidden = !listOpen || !hasCh;
+    $('partList').hidden = !listOpen || !hasParts;
+    $('sheetTitle').textContent = hasCh ? `Chapters (${ch.length})` : 'Parts';
+    $('chapterHead').hidden = !hasParts; // only needed when both lists show
+    if (listOpen && hasCh) {
+      $('chapterRows').innerHTML = ch.map((c, i) =>
+        `<button class="row${i === ci ? ' cur' : ''}" data-i="${e.index}" data-p="${c.start}"><span>${esc(c.name)}</span><span>${fmt(c.start)}</span></button>`).join('');
+    }
+    if (listOpen && hasParts) {
+      $('partRows').innerHTML = queue.map(q =>
+        `<button class="row${q.index === e.index ? ' cur' : ''}" data-i="${q.index}" data-p="0"><span>${esc(q.title)}</span><span>${fmt(q.durationSeconds)}</span></button>`).join('');
+    }
+    if (listOpen && scrollToCurrent) {
+      // Inside the sheet only: never scroll the page.
+      scrollToCurrent = false;
+      const cur = $('sheet').querySelector('.row.cur');
+      if (cur) $('sheet').scrollTop = Math.max(0, cur.offsetTop - $('sheet').clientHeight / 2);
+    }
+  }
+
+  function paintSeek() {
+    const el = $('seek'); const p = (el.value / (el.max || 1)) * 100;
+    el.style.setProperty('--p', p + '%');
+  }
+
+  async function loadChapters(itemId) {
+    chapters[itemId] = [];
+    try { const r = await fetch(`chapters?itemId=${itemId}`); if (r.ok) chapters[itemId] = await r.json(); } catch (_) { }
+    render();
+  }
+  async function loadQueue() {
+    queue = [];
+    try { const r = await fetch('queue'); if (r.ok) queue = await r.json(); } catch (_) { }
+    render();
+  }
+
+  function updateMediaSession(e, s, ch, ci) {
+    if (!('mediaSession' in navigator)) return;
+    const key = e.itemId + s.name + ci;
+    if (key !== lastMetaKey) {
+      lastMetaKey = key;
+      const art = e.imageItemId ? [{ src: new URL(img(e.imageItemId), location.href).href, sizes: '640x640' }] : [];
+      navigator.mediaSession.metadata = new MediaMetadata({ title: ci >= 0 ? ch[ci].name : e.title, artist: ci >= 0 ? e.title : (e.subtitle || s.name), album: s.name, artwork: art });
+    }
+    if (listening && e.durationSeconds && navigator.mediaSession.setPositionState) {
+      try { navigator.mediaSession.setPositionState({ duration: e.durationSeconds, position: Math.min(e.pos, e.durationSeconds), playbackRate: 1 }); } catch (_) { }
+    }
+  }
+
+  // ---------- seeking ----------
+  async function seekTo(index, pos) {
+    if (!st || !st.allowControls) return;
+    const e = heard(); const dur = e && e.index === index ? e.durationSeconds : null;
+    pos = Math.max(0, dur ? Math.min(pos, dur - 1) : pos);
+    if (seekTarget && seekTarget.index === index && Math.abs(seekTarget.pos - pos) < 0.5 && Date.now() - seekTarget.at < 1500) return; // duplicate
+    seekTarget = { index, pos, at: Date.now() };
+    render();
+    setStatus(`Jumping to ${fmt(pos)}…`);
+    try {
+      const r = await fetch(`control/seek?index=${index}&position=${pos.toFixed(2)}`, { method: 'POST' });
+      if (!r.ok) throw new Error('Seek failed (' + r.status + ')');
+    } catch (err) { seekTarget = null; setStatus(err.message, true); return; }
+    for (let i = 0; i < 6 && seekTarget; i++) { await sleep(700); await poll(); }
+    if (!seekTarget || !listening) setStatus('');
+    setTimeout(() => { if (!seekTarget) setStatus(''); }, 3000);
+  }
+
+  function relative(delta) {
+    const e = heard(); if (!e) return;
+    seekTo(e.index, e.pos + delta);
+  }
+
+  function chapterNav(dir) {
+    const e = heard(); if (!e) return;
+    const ch = chapters[e.itemId] || [];
+    const n = st.station.queueLength;
+    if (ch.length > 1) {
+      const ci = Math.max(0, chapterAt(ch, e.pos));
+      if (dir < 0) {
+        if (e.pos - ch[ci].start > 8 || (ci === 0 && e.index === 1)) return seekTo(e.index, ch[ci].start);
+        if (ci > 0) return seekTo(e.index, ch[ci - 1].start);
+        return seekTo(e.index - 1, 0);
+      }
+      if (ci + 1 < ch.length) return seekTo(e.index, ch[ci + 1].start);
+    }
+    if (dir < 0) return seekTo(e.pos > 8 || e.index === 1 ? e.index : e.index - 1, 0);
+    return seekTo(e.index < n ? e.index + 1 : 1, 0);
+  }
+
+  function parseTime(text) {
+    text = String(text || '').trim().toLowerCase();
+    if (!text) return null;
+    let m = text.match(/^(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?$/);
+    if (m && (m[1] || m[2] || m[3])) return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+    const parts = text.split(':').map(Number);
+    if (parts.some(isNaN)) return null;
+    return parts.reduce((a, b) => a * 60 + b, 0);
+  }
+
+  const seek = $('seek');
+  function showPreview() {
+    const e = heard(); const v = +seek.value;
+    const ch = e ? chapters[e.itemId] || [] : [];
+    const ci = chapterAt(ch, v);
+    const pv = $('preview');
+    pv.innerHTML = esc(fmt(v)) + (ci >= 0 ? `<small>${esc(ch[ci].name)}</small>` : '');
+    pv.style.display = 'block';
+    const frac = v / (seek.max || 1);
+    const w = seek.clientWidth, half = pv.offsetWidth / 2;
+    pv.style.left = Math.min(w - half, Math.max(half, frac * w)) + 'px';
+    $('pos').textContent = fmt(v);
+    paintSeek();
+  }
+  seek.addEventListener('input', () => { dragging = true; showPreview(); });
+  seek.addEventListener('change', () => {
+    dragging = false; $('preview').style.display = 'none';
+    const e = heard(); if (e) seekTo(e.index, +seek.value);
+  });
+  seek.addEventListener('pointerup', () => setTimeout(() => { if (dragging) seek.dispatchEvent(new Event('change')); }, 50));
+
+  $('pos').onclick = () => {
+    const e = heard(); if (!e || !st.allowControls) return;
+    const t = parseTime(prompt('Go to time (e.g. 14:32:00, 45:10, or 2h15m)', fmt(e.pos)));
+    if (t != null) seekTo(e.index, t);
+  };
+
+  // ---------- playback ----------
+  let silentUrl = null;
+  function makeSilence() {
+    const rate = 8000, n = 800, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    w(36, 'data'); v.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+  // Browsers (iOS Safari especially) only allow play() during the tap itself, so unlock both
+  // elements synchronously in the tap; later play() calls on them are then allowed.
+  function unlock() {
+    silentUrl = silentUrl || makeSilence();
+    for (const el of [$('audio'), $('video')]) {
+      el.muted = false;
+      el.src = silentUrl;
+      const p = el.play();
+      if (p) p.then(() => { if (el.src === silentUrl) el.pause(); }).catch(() => { });
+    }
+  }
+  for (const el of [$('audio'), $('video')]) {
+    el.addEventListener('error', () => {
+      if (!listening || el !== media || el.src === silentUrl) return;
+      setStatus('Playback error (code ' + (el.error ? el.error.code : '?') + '). Press play to retry.', true);
+    });
+  }
+
+  function loadScript(src) {
+    return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('Could not load hls.js from ' + src)); document.head.appendChild(el); });
+  }
+
+  // Two separate things:
+  //  * Tune in / Leave: only this device. "listening" = tuned in (counts as a listener).
+  //  * The big button: pauses / resumes the STATION for everyone.
+  let wantPlay = false;            // this device should be playing whenever the station is
+  const stationPaused = () => !!st && st.station.state === 'Paused';
+
+  function updateButtons() {
+    const s = st && st.station, ctl = st && st.allowControls;
+    const paused = stationPaused();
+    const localStalled = listening && media && media.paused && !starting && !reloading && !waitTimer && s && (s.state === 'Playing' || s.state === 'Paused');
+    let icon = PAUSE, label = 'Pause for everyone', disabled = !ctl;
+    if (localStalled) { icon = PLAY; label = 'Resume on this device'; disabled = false; }
+    else if (paused) { icon = PLAY; label = 'Resume for everyone'; }
+    else if (!s || s.state === 'Idle' || s.state === 'Error' || s.state === 'Finished') { icon = PLAY; label = listening ? 'Starting…' : 'Tune in to start'; disabled = true; }
+    $('play').disabled = disabled || starting;
+    $('play').innerHTML = `<svg viewBox="0 0 24 24">${icon}</svg>`;
+    $('play').title = label;
+    $('play').dataset.action = localStalled ? 'local' : paused ? 'resume' : 'pause';
+    $('playLabel').textContent = ctl || localStalled ? label : (paused ? 'Paused for everyone' : '');
+    $('banner').hidden = !paused;
+    $('connect').textContent = starting ? 'Tuning in…' : listening ? 'Leave (only this device)' : 'Tune in on this device';
+    $('connect').classList.toggle('on', listening);
+  }
+
+  async function connect() {
+    if (starting || listening) return;
+    unlock();
+    starting = true; listening = true; wantPlay = true;
+    updateButtons();
+    setStatus('Tuning in…');
+    try {
+      for (let i = 0; i < 90; i++) {
+        await poll();
+        if (st && st.station.ready) break;
+        if (!listening) return;
+        await sleep(1000);
+      }
+      if (!st || !st.station.ready) throw new Error(st && st.station.error ? st.station.error : 'The station did not start. Check the server log.');
+
+      media = st.station.mode === 'Video' ? $('video') : $('audio');
+      lastJumpId = st.station.jumpId;
+      starting = false;
+      render();
+      await attach();
+      playLocal();
+    } catch (e) {
+      stop();
+      setStatus(e.message, true);
+    } finally {
+      starting = false;
+      updateButtons();
+    }
+  }
+
+  function playLocal() {
+    if (!listening || !media || starting) return;
+    wantPlay = true; resetNativeHistory();
+    setStatus('');
+    if (!hls && !media.getAttribute('src')) { reloadPlayer(); return; }
+    const p = media.play();
+    if (p) p.then(updateButtons, e => {
+      updateButtons();
+      setStatus(e.name === 'NotAllowedError' ? 'Tap the play button to start audio on this device.' : e.message, true);
+    });
+  }
+
+  function resetNativeHistory() { nativeHist = []; seekCheck = null; }
+
+  function stop() {
+    listening = false; wantPlay = false; resetSync(); nativeBroken = false;
+    $('sync').textContent = '';
+    if (hls) { hls.destroy(); hls = null; }
+    if (media) { media.pause(); media.removeAttribute('src'); media.load(); }
+    setStatus('');
+    render();
+  }
+
+  async function stationControl(cmd) {
+    try {
+      const r = await fetch(`control/${cmd}`, { method: 'POST' });
+      if (!r.ok) throw new Error((await r.text()) || 'Failed (' + r.status + ')');
+    } catch (e) { setStatus(e.message, true); return; }
+    for (let i = 0; i < 4; i++) { await sleep(400); await poll(); }
+  }
+
+  // ---------- wiring ----------
+  $('connect').onclick = () => (listening ? stop() : connect());
+  $('play').onclick = () => {
+    const a = $('play').dataset.action;
+    if (a === 'local') playLocal();
+    else stationControl(a);
+  };
+  $('back').onclick = () => relative(-30);
+  $('fwd').onclick = () => relative(30);
+  $('back5').onclick = () => relative(-300);
+  $('fwd5').onclick = () => relative(300);
+  $('prev').onclick = () => chapterNav(-1);
+  $('next').onclick = () => chapterNav(1);
+  function setList(open) {
+    if (open && !heard()) { setStatus('The chapter list appears once the station has started.'); return; }
+    listOpen = open; listKey = ''; scrollToCurrent = open;
+    if (!open) { $('sheet').hidden = $('sheetBack').hidden = true; document.body.classList.remove('sheetOpen'); }
+    render();
+  }
+  $('listBtn').onclick = () => setList(!listOpen);
+  $('sheetClose').onclick = () => setList(false);
+  $('sheetBack').onclick = () => setList(false);
+  for (const id of ['chapterRows', 'partRows']) {
+    $(id).addEventListener('click', ev => {
+      const b = ev.target.closest('.row'); if (!b) return;
+      setList(false);
+      seekTo(+b.dataset.i, +b.dataset.p);
+    });
+  }
+
+  if ('mediaSession' in navigator) {
+    const ms = navigator.mediaSession;
+    const ok = () => st && st.allowControls;
+    ms.setActionHandler('play', () => (!listening ? connect() : stationPaused() ? stationControl('resume') : playLocal()));
+    ms.setActionHandler('pause', () => (ok() ? stationControl('pause') : stop()));
+    ms.setActionHandler('stop', () => stop());
+    try {
+      ms.setActionHandler('nexttrack', () => ok() && chapterNav(1));
+      ms.setActionHandler('previoustrack', () => ok() && chapterNav(-1));
+      ms.setActionHandler('seekbackward', d => ok() && relative(-((d && d.seekOffset) || 30)));
+      ms.setActionHandler('seekforward', d => ok() && relative((d && d.seekOffset) || 30));
+      ms.setActionHandler('seekto', d => { const e = heard(); if (ok() && e && d && d.seekTime != null) seekTo(e.index, d.seekTime); });
+    } catch (_) { }
+  }
+
+  poll();
+  setInterval(poll, 2500);
+  setInterval(syncTick, 500);
+  setInterval(() => { if (listening && !dragging) render(); }, 1000);
+})();
+</script>
+</body>
+</html>

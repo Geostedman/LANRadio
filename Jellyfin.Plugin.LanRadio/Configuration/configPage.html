@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>LAN Radio</title>
+</head>
+<body>
+<div id="LanRadioConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <style>
+                .lr-card { border:1px solid rgba(128,128,128,.35); border-radius:10px; padding:1em 1.2em; margin:1em 0; }
+                .lr-row { display:flex; gap:1em; flex-wrap:wrap; }
+                .lr-row > .inputContainer, .lr-row > .selectContainer { flex:1 1 180px; }
+                .lr-head { display:flex; align-items:center; justify-content:space-between; gap:1em; }
+                .lr-head h3 { margin:.2em 0; }
+                .lr-source { opacity:.8; margin:.3em 0 .8em; }
+                .lr-results { width:100%; margin-top:.5em; }
+                .lr-link { font-size:1.1em; word-break:break-all; }
+            </style>
+
+            <h2 class="sectionTitle">LAN Radio</h2>
+            <p>Shared live stations: everyone who opens a station's page and presses Play hears (or sees) the same live stream.</p>
+            <p>Listener page: <a class="lr-link" id="lrLink" target="_blank"></a><br>
+               <small>On a phone, use your server's LAN address, e.g. <code>http://192.168.1.20:8096/Radio/</code>.</small></p>
+
+            <form id="LanRadioConfigForm">
+                <div class="checkboxContainer">
+                    <label><input is="emby-checkbox" type="checkbox" id="AllowListenerControls"><span>Let listeners skip and seek (affects everyone)</span></label>
+                </div>
+                <div class="checkboxContainer">
+                    <label><input is="emby-checkbox" type="checkbox" id="AllowRemoteListeners"><span>Allow listeners outside the local network</span></label>
+                </div>
+                <div class="inputContainer">
+                    <input is="emby-input" type="number" id="SegmentSeconds" min="2" max="10" label="Segment length (seconds)">
+                    <div class="fieldDescription">Shorter means less delay. 4 is a good default.</div>
+                </div>
+
+                <div id="lrStations"></div>
+
+                <button is="emby-button" type="button" class="raised" id="lrAdd"><span>Add station</span></button>
+                <br><br>
+                <button is="emby-button" type="submit" class="raised button-submit block"><span>Save</span></button>
+            </form>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+    (function () {
+        var pluginId = '8f3b2c1e-5a7d-4e2f-9b6c-0d4a1e7f3c92';
+        var page = document.querySelector('#LanRadioConfigPage');
+        var config = null;
+
+        function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+        function slug(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }
+
+        function newStation() {
+            return { Id: 'station-' + Math.random().toString(36).slice(2, 6), Name: 'My Station', Enabled: true, SourceItemId: '', SourceName: '',
+                     Mode: 'Audio', Shuffle: false, Loop: true, PauseWhenNoListeners: true, AudioBitrateKbps: 128, VideoMaxHeight: 720, VideoBitrateKbps: 3000 };
+        }
+
+        function stationHtml(s, i) {
+            return '<div class="lr-card" data-i="' + i + '">' +
+                '<div class="lr-head"><h3>' + esc(s.Name || 'Station') + '</h3>' +
+                '<button is="emby-button" type="button" class="raised button-cancel" data-act="remove"><span>Remove</span></button></div>' +
+                '<div class="lr-row">' +
+                  '<div class="inputContainer"><input is="emby-input" type="text" data-f="Name" label="Name" value="' + esc(s.Name) + '"></div>' +
+                  '<div class="inputContainer"><input is="emby-input" type="text" data-f="Id" label="URL slug" value="' + esc(s.Id) + '">' +
+                  '<div class="fieldDescription">Page: /Radio/' + esc(s.Id) + '/</div></div>' +
+                  '<div class="selectContainer"><select is="emby-select" data-f="Mode" label="Type">' +
+                    '<option value="Audio"' + (s.Mode !== 'Video' ? ' selected' : '') + '>Audio</option>' +
+                    '<option value="Video"' + (s.Mode === 'Video' ? ' selected' : '') + '>Video</option></select></div>' +
+                '</div>' +
+                '<div class="lr-source">Source: <b>' + (s.SourceItemId ? esc(s.SourceName || s.SourceItemId) : 'none yet. Search below.') + '</b></div>' +
+                '<div class="lr-row">' +
+                  '<div class="inputContainer"><input is="emby-input" type="text" data-role="search" label="Find a playlist, album, audiobook, folder, collection, series or item"></div>' +
+                  '<div><button is="emby-button" type="button" class="raised" data-act="search"><span>Search</span></button></div>' +
+                '</div>' +
+                '<select is="emby-select" class="lr-results" data-role="results" style="display:none"></select>' +
+                '<div class="inputContainer"><input is="emby-input" type="text" data-f="SourceItemId" label="…or paste an item id (from the item\'s URL: id=…)" value="' + esc(s.SourceItemId) + '"></div>' +
+                '<div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" data-f="Enabled"' + (s.Enabled ? ' checked' : '') + '><span>Enabled</span></label></div>' +
+                '<div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" data-f="PauseWhenNoListeners"' + (s.PauseWhenNoListeners ? ' checked' : '') + '><span>Pause when nobody is listening and resume where it left off (best for audiobooks)</span></label></div>' +
+                '<div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" data-f="Loop"' + (s.Loop ? ' checked' : '') + '><span>Loop</span></label></div>' +
+                '<div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" data-f="Shuffle"' + (s.Shuffle ? ' checked' : '') + '><span>Shuffle</span></label></div>' +
+                '<div class="lr-row">' +
+                  '<div class="inputContainer"><input is="emby-input" type="number" data-f="AudioBitrateKbps" min="32" max="320" label="Audio kbps" value="' + s.AudioBitrateKbps + '"></div>' +
+                  '<div class="inputContainer"><input is="emby-input" type="number" data-f="VideoMaxHeight" min="144" max="2160" label="Video max height" value="' + s.VideoMaxHeight + '"></div>' +
+                  '<div class="inputContainer"><input is="emby-input" type="number" data-f="VideoBitrateKbps" min="200" max="50000" label="Video kbps" value="' + s.VideoBitrateKbps + '"></div>' +
+                '</div>' +
+                '<div><a target="_blank" href="' + ApiClient.getUrl('Radio/' + encodeURIComponent(s.Id) + '/') + '">Open this station ↗</a> <small>(after saving)</small></div>' +
+              '</div>';
+        }
+
+        function render() {
+            var html = '';
+            config.Stations.forEach(function (s, i) { html += stationHtml(s, i); });
+            page.querySelector('#lrStations').innerHTML = html || '<p>No stations yet.</p>';
+        }
+
+        function readField(el) {
+            var card = el.closest('.lr-card'); if (!card) return;
+            var s = config.Stations[+card.getAttribute('data-i')];
+            var f = el.getAttribute('data-f'); if (!f) return;
+            if (el.type === 'checkbox') s[f] = el.checked;
+            else if (el.type === 'number') s[f] = parseInt(el.value, 10) || 0;
+            else if (f === 'Id') s[f] = slug(el.value);
+            else if (f === 'SourceItemId') { s[f] = el.value.trim(); s.SourceName = ''; }
+            else s[f] = el.value;
+        }
+
+        function search(card) {
+            var s = config.Stations[+card.getAttribute('data-i')];
+            var term = card.querySelector('[data-role=search]').value.trim();
+            var results = card.querySelector('[data-role=results]');
+            if (!term) return;
+            ApiClient.getItems(ApiClient.getCurrentUserId(), {
+                SearchTerm: term, Recursive: true, Limit: 30,
+                IncludeItemTypes: 'Playlist,MusicAlbum,AudioBook,Audio,BoxSet,Folder,CollectionFolder,Series,Season,Movie,Episode,Video,MusicVideo'
+            }).then(function (r) {
+                var items = r.Items || [];
+                results.innerHTML = '<option value="">' + (items.length ? 'Choose a source (' + items.length + ')…' : 'No matches') + '</option>' +
+                    items.map(function (it) {
+                        var label = it.Name + ' [' + it.Type + ']' + (it.AlbumArtist ? ' — ' + it.AlbumArtist : '') + (it.SeriesName ? ' — ' + it.SeriesName : '');
+                        return '<option value="' + it.Id + '" data-name="' + esc(label) + '">' + esc(label) + '</option>';
+                    }).join('');
+                results.style.display = '';
+                results.onchange = function () {
+                    var opt = results.options[results.selectedIndex];
+                    if (!opt.value) return;
+                    s.SourceItemId = opt.value;
+                    s.SourceName = opt.getAttribute('data-name');
+                    render();
+                };
+            });
+        }
+
+        page.addEventListener('change', function (e) { readField(e.target); });
+        page.addEventListener('input', function (e) { if (e.target.type !== 'checkbox') readField(e.target); });
+        page.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-act]'); if (!btn) return;
+            var card = btn.closest('.lr-card');
+            if (btn.getAttribute('data-act') === 'remove') {
+                config.Stations.splice(+card.getAttribute('data-i'), 1); render();
+            } else if (btn.getAttribute('data-act') === 'search') {
+                search(card);
+            }
+        });
+        page.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && e.target.getAttribute('data-role') === 'search') { e.preventDefault(); search(e.target.closest('.lr-card')); }
+        });
+
+        page.querySelector('#lrAdd').addEventListener('click', function () {
+            config.Stations.push(newStation()); render();
+        });
+
+        page.addEventListener('pageshow', function () {
+            Dashboard.showLoadingMsg();
+            var link = page.querySelector('#lrLink');
+            link.href = ApiClient.getUrl('Radio/'); link.textContent = ApiClient.getUrl('Radio/');
+            ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+                config = c; config.Stations = config.Stations || [];
+                page.querySelector('#AllowListenerControls').checked = !!c.AllowListenerControls;
+                page.querySelector('#AllowRemoteListeners').checked = !!c.AllowRemoteListeners;
+                page.querySelector('#SegmentSeconds').value = c.SegmentSeconds || 4;
+                render();
+                Dashboard.hideLoadingMsg();
+            });
+        });
+
+        page.querySelector('#LanRadioConfigForm').addEventListener('submit', function (e) {
+            e.preventDefault();
+            Dashboard.showLoadingMsg();
+            config.AllowListenerControls = page.querySelector('#AllowListenerControls').checked;
+            config.AllowRemoteListeners = page.querySelector('#AllowRemoteListeners').checked;
+            config.SegmentSeconds = Math.min(10, Math.max(2, parseInt(page.querySelector('#SegmentSeconds').value, 10) || 4));
+            var seen = {};
+            config.Stations.forEach(function (s) {
+                s.Id = slug(s.Id) || slug(s.Name) || 'station';
+                while (seen[s.Id]) s.Id += '-2';
+                seen[s.Id] = true;
+            });
+            ApiClient.updatePluginConfiguration(pluginId, config).then(function (r) {
+                render();
+                Dashboard.processPluginConfigurationUpdateResult(r);
+            });
+            return false;
+        });
+    })();
+    </script>
+</div>
+</body>
+</html>

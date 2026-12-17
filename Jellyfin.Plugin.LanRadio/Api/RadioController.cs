@@ -1,0 +1,294 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using System.Text.Json;
+using Jellyfin.Plugin.LanRadio.Radio;
+using MediaBrowser.Common.Net;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Jellyfin.Plugin.LanRadio.Api;
+
+/// <summary>
+/// Public (LAN-only by default) endpoints for the listener page and the live stream.
+/// </summary>
+[ApiController]
+[AllowAnonymous]
+[Route("Radio")]
+public class RadioController : ControllerBase
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly StationManager _manager;
+    private readonly INetworkManager _networkManager;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RadioController"/> class.
+    /// </summary>
+    /// <param name="manager">Station manager.</param>
+    /// <param name="networkManager">Network manager.</param>
+    public RadioController(StationManager manager, INetworkManager networkManager)
+    {
+        _manager = manager;
+        _networkManager = networkManager;
+    }
+
+    /// <summary>Station list page.</summary>
+    /// <returns>HTML.</returns>
+    [HttpGet("")]
+    public IActionResult Index()
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        if (!Request.Path.Value!.EndsWith('/'))
+        {
+            return Redirect(Request.PathBase + Request.Path + "/");
+        }
+
+        return Page("index.html");
+    }
+
+    /// <summary>Station list as JSON.</summary>
+    /// <returns>JSON.</returns>
+    [HttpGet("list")]
+    public IActionResult List()
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        var list = _manager.All().Select(s => new { id = s.Config.Id, name = s.Config.Name, mode = s.Config.IsVideo ? "Video" : "Audio" });
+        return Json(list);
+    }
+
+    /// <summary>Player page for a station.</summary>
+    /// <param name="id">Station id.</param>
+    /// <returns>HTML.</returns>
+    [HttpGet("{id}")]
+    public IActionResult Player([FromRoute] string id)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        if (_manager.Get(id) is null)
+        {
+            return NotFound("No such station.");
+        }
+
+        if (!Request.Path.Value!.EndsWith('/'))
+        {
+            return Redirect(Request.PathBase + Request.Path + "/");
+        }
+
+        return Page("player.html");
+    }
+
+    /// <summary>Live HLS playlist.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="c">Client id.</param>
+    /// <returns>m3u8.</returns>
+    [HttpGet("{id}/live.m3u8")]
+    public IActionResult Playlist([FromRoute] string id, [FromQuery] string? c)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        var station = _manager.Get(id);
+        if (station is null)
+        {
+            return NotFound();
+        }
+
+        station.Touch(ClientKey(c));
+        NoCache();
+        return Content(station.BuildPlaylist(), "application/vnd.apple.mpegurl");
+    }
+
+    /// <summary>A media segment.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="file">Segment file name.</param>
+    /// <returns>MPEG-TS.</returns>
+    [HttpGet("{id}/seg/{file}")]
+    public IActionResult Segment([FromRoute] string id, [FromRoute] string file)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        var path = _manager.Get(id)?.GetSegmentPath(file);
+        if (path is null)
+        {
+            return NotFound();
+        }
+
+        Response.Headers.CacheControl = "public, max-age=60";
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return File(stream, "video/mp2t");
+    }
+
+    /// <summary>Station status (also counts as a listener heartbeat when c is given).</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="c">Client id.</param>
+    /// <param name="listening">Whether this client is currently listening / wants to listen.</param>
+    /// <returns>JSON.</returns>
+    [HttpGet("{id}/status")]
+    public IActionResult Status([FromRoute] string id, [FromQuery] string? c, [FromQuery] bool listening = false)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        var station = _manager.Get(id);
+        if (station is null)
+        {
+            return NotFound();
+        }
+
+        if (listening)
+        {
+            station.Touch(ClientKey(c));
+        }
+
+        NoCache();
+        var config = StationManager.Configuration;
+        return Json(new
+        {
+            station = station.GetStatus(),
+            allowControls = config.AllowListenerControls,
+            hlsJsUrl = config.HlsJsUrl
+        });
+    }
+
+    /// <summary>The station's queue (parts / tracks).</summary>
+    /// <param name="id">Station id.</param>
+    /// <returns>JSON.</returns>
+    [HttpGet("{id}/queue")]
+    public IActionResult Queue([FromRoute] string id)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        var station = _manager.Get(id);
+        return station is null ? NotFound() : Json(station.GetQueue());
+    }
+
+    /// <summary>Chapter markers for an item in the station's queue.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="itemId">Item id.</param>
+    /// <returns>JSON.</returns>
+    [HttpGet("{id}/chapters")]
+    public IActionResult Chapters([FromRoute] string id, [FromQuery] Guid itemId)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        var entry = _manager.Get(id)?.FindEntry(itemId);
+        if (entry is null)
+        {
+            return NotFound();
+        }
+
+        Response.Headers.CacheControl = "public, max-age=300";
+        return Json(_manager.Chapters.Get(entry).Select(c => new { name = c.Name, start = Math.Round(c.Start, 2) }));
+    }
+
+    /// <summary>Station control: next, prev, back, forward, restart, seek.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="command">Command.</param>
+    /// <param name="index">For seek: 1-based queue index.</param>
+    /// <param name="position">For seek: seconds into that item.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("{id}/control/{command}")]
+    public IActionResult Control([FromRoute] string id, [FromRoute] string command, [FromQuery] int? index, [FromQuery] double? position)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        if (!StationManager.Configuration.AllowListenerControls)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, "Listener controls are disabled.");
+        }
+
+        var station = _manager.Get(id);
+        if (station is null)
+        {
+            return NotFound();
+        }
+
+        if (command is not ("next" or "prev" or "back" or "forward" or "restart" or "seek" or "pause" or "resume"))
+        {
+            return BadRequest("Unknown command.");
+        }
+
+        if (command == "seek" && (position is null || double.IsNaN(position.Value) || position < 0))
+        {
+            return BadRequest("seek needs position (seconds).");
+        }
+
+        station.Enqueue(command, index, position);
+        return NoContent();
+    }
+
+    private bool Allowed()
+    {
+        if (StationManager.Configuration.AllowRemoteListeners)
+        {
+            return true;
+        }
+
+        var ip = HttpContext.Connection.RemoteIpAddress;
+        if (ip is null || IPAddress.IsLoopback(ip))
+        {
+            return true;
+        }
+
+        return _networkManager.IsInLocalNetwork(ip);
+    }
+
+    private IActionResult Forbid403() => StatusCode(StatusCodes.Status403Forbidden, "LAN Radio is only available on the local network.");
+
+    private string ClientKey(string? c)
+    {
+        var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "?";
+        return string.IsNullOrWhiteSpace(c) ? ip : ip + "/" + c[..Math.Min(c.Length, 64)];
+    }
+
+    private void NoCache()
+    {
+        Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+    }
+
+    private ContentResult Json(object value) => Content(JsonSerializer.Serialize(value, JsonOptions), "application/json");
+
+    private IActionResult Page(string name)
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        using var stream = asm.GetManifestResourceStream(typeof(Plugin).Namespace + ".Web." + name);
+        if (stream is null)
+        {
+            return NotFound();
+        }
+
+        using var reader = new StreamReader(stream);
+        NoCache();
+        return Content(reader.ReadToEnd(), "text/html; charset=utf-8");
+    }
+}

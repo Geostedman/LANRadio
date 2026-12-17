@@ -1,0 +1,92 @@
+# LAN Radio — a Jellyfin plugin
+
+Turn an audiobook, album, playlist, folder, series or single item in your Jellyfin library into a
+**live station**. Everyone on your home network opens a web page, taps **Tune in**, and hears (or
+watches) the same thing at the same moment — like a radio station, but for your own media.
+
+Great for listening to an audiobook together on several phones, a shared music station around the
+house, or a "TV channel" of your videos.
+
+## Features
+
+- **Audio and video stations.** Audio streams as AAC; video as H.264 + AAC (up to 720p by default).
+  An audio item on a video station is shown as a waveform.
+- **In sync across devices.** Every player locks to the server's clock, so phones stay within a
+  fraction of a second of each other (iPhone and Android, including Brave and Safari).
+- **Built for long audiobooks.** Seek slider, ±30 s, ±5 min, type a time to jump to, and a chapter
+  list. Every jump moves the station for everyone.
+- **Pause for everyone / Resume for everyone**, separate from **Tune in / Leave** on one device.
+  Phones in the background follow pause and resume.
+- **Remembers where it left off.** With nobody listening, the station stops and later continues from
+  the same spot, even after a server restart.
+- Lock-screen info and controls on phones, with artwork from your library.
+- Local network only, unless you choose to allow remote listeners.
+
+Requires **Jellyfin 12.x**.
+
+## Install
+
+1. In Jellyfin, open **Dashboard → Plugins → Repositories** (or **Catalog → ⚙**) and add:
+   - Name: `LAN Radio`
+   - URL: `https://raw.githubusercontent.com/Geostedman/LANRadio/main/manifest.json`
+2. Open **Catalog → LAN Radio → Install**, then **restart Jellyfin**.
+3. Open **Dashboard → LAN Radio**, add a station, search for what it should play, and **Save**.
+4. On each phone or computer, open `http://<your-jellyfin-address>:8096/Radio/`, pick the station
+   and tap **Tune in**. Use the server's LAN address (for example `http://192.168.1.20:8096/Radio/`),
+   not `localhost`.
+
+Updates show up in Jellyfin's catalog like any other plugin.
+
+## Using it
+
+| Control | What it does |
+| --- | --- |
+| **Tune in on this device / Leave** | Joins or leaves on this device only. Nobody else is affected. |
+| **Big round button** | **Pause for everyone / Resume for everyone.** A yellow banner shows on every device while paused. |
+| Slider, −30 / +30, −5m / +5m, ⏮ ⏭ | Moves the station for everyone. |
+| **Chapters** | Pick a chapter (or a part, for playlists and folders). |
+| Tap the time | Type a time to jump to, like `14:05:00` or `2h 30m`. |
+
+The listener controls can be turned off in the plugin settings, so only the dashboard controls the station.
+
+**iPhone tip:** if audio stops when the screen locks, open the page once with `?player=native` at the
+end of the address (for example `…/Radio/mystation/?player=native`). The phone remembers it.
+
+## How it works
+
+One ffmpeg process per station (using Jellyfin's own ffmpeg) encodes the current item at real-time
+speed into short MPEG-TS segments. The plugin publishes them into one live HLS playlist and gives every
+segment an "air time" (`EXT-X-PROGRAM-DATE-TIME`). Each player measures its offset from the server
+clock and plays the segment that is on air right now, nudging its speed slightly to stay in sync.
+While paused for everyone, the station streams silence, so phones keep the page awake and resume
+together.
+
+Browsers other than Safari load [hls.js](https://github.com/video-dev/hls.js) from jsDelivr. To avoid
+that internet dependency, set *HlsJsUrl* in the plugin's XML config to a local copy.
+
+## Building
+
+Needs the .NET 10 SDK.
+
+```powershell
+dotnet build Jellyfin.Plugin.LanRadio -c Release
+```
+
+To publish a release to this repository:
+
+```powershell
+.\pack.ps1 -Version 1.5.0.0 -Changelog "What changed"
+git add manifest.json dist
+git commit -m "Release 1.5.0.0"
+git push
+```
+
+`.\pack.ps1 -Local -Version …` plus `.\serve.ps1` instead serves a test repository from your own PC
+on port 8765.
+
+For older Jellyfin (10.11): `dotnet build -c Release -p:JellyfinVersion=10.11.11 -p:TargetFramework=net9.0`
+and pass `-TargetAbi 10.11.0.0` to `pack.ps1`. Not tested.
+
+## License
+
+[MIT](LICENSE)
