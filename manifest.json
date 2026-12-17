@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.5.1.0",
+        "changelog": "Fix choppy playback on servers where ffmpeg runs slower than real time; quality settings are now dropdowns.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.5.1.0.zip",
+        "checksum": "2fc12d45f8cea77c5eeab800478cd24b",
+        "timestamp": "2026-12-17T06:17:28Z"
+      },
+      {
         "version": "1.5.0.0",
         "changelog": "Redesigned settings page: live library search with artwork, collapsible station cards, clearer options.",
         "targetAbi": "12.4.0.0",

@@ -26,6 +26,11 @@ public sealed class Station : IDisposable
     private const int LeadSegments = 3;        // segments published ahead of their air time
     private const int KeepExpired = 6;         // segments kept on disk after leaving the playlist
     private const int ListenerLatencySegments = 3;
+
+    // ffmpeg's real-time pacing (-readrate 1) runs a few percent slow on some servers, which drains
+    // the station's buffer until players stall. Encode a bit faster than real time instead and
+    // pause the encoder (resuming at the exact same spot) once it is far enough ahead.
+    private const string ReadRate = "1.1";
     private static readonly TimeSpan ListenerTimeout = TimeSpan.FromSeconds(25);
 
     private readonly object _lock = new();
@@ -446,6 +451,11 @@ public sealed class Station : IDisposable
 
         PollProducer();
 
+        if (_producer is { } running && PendingSeconds() > (_config.IsVideo ? 90 : 300))
+        {
+            HoldProducer(running);
+        }
+
         if (_producer is null && (_paused || !_finished) && PendingSeconds() < _segmentSeconds + 1)
         {
             StartProducer();
@@ -616,6 +626,17 @@ public sealed class Station : IDisposable
 
     private double PendingSeconds() => _pending.Sum(s => s.Duration);
 
+    /// <summary>Stops an encoder that is far enough ahead; the next one continues where it left off.</summary>
+    private void HoldProducer(Producer p)
+    {
+        ReadSegments(p);
+        var last = _pending.LastOrDefault(s => s.QueueIndex == p.QueueIndex && s.Silence == p.Silence);
+        _index = p.QueueIndex;
+        _startOffset = last?.SourceEnd ?? p.StartOffset;
+        KillProducer();
+        _logger.LogDebug("LAN Radio station {Station}: encoder {Ahead:0}s ahead, holding at {Offset:0}s", _config.Id, PendingSeconds(), _startOffset);
+    }
+
     private void StartProducer()
     {
         if (_index >= _queue.Count)
@@ -679,7 +700,7 @@ public sealed class Station : IDisposable
         var args = new List<string>
         {
             "-hide_banner", "-nostdin", "-loglevel", "error",
-            "-readrate", "1", "-readrate_initial_burst", (_segmentSeconds * (LeadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture),
+            "-readrate", ReadRate, "-readrate_initial_burst", (_segmentSeconds * (LeadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture),
             "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"
         };
 
@@ -718,7 +739,7 @@ public sealed class Station : IDisposable
 
         // Read at real-time speed after a short burst, so the station has a small buffer
         // that hides the gap while ffmpeg starts on the next item.
-        args.AddRange(new[] { "-readrate", "1", "-readrate_initial_burst", (_segmentSeconds * (LeadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture) });
+        args.AddRange(new[] { "-readrate", ReadRate, "-readrate_initial_burst", (_segmentSeconds * (LeadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture) });
         if (offset > 0.5)
         {
             args.AddRange(new[] { "-ss", offset.ToString("0.###", CultureInfo.InvariantCulture) });
@@ -1054,7 +1075,8 @@ public sealed class Station : IDisposable
         {
             foreach (var f in Directory.EnumerateFiles(_workDir, $"p{p.Id}_*.ts"))
             {
-                if (!_published.Any(s => s.FileName == Path.GetFileName(f)) && !_expired.Any(s => s.FileName == Path.GetFileName(f)))
+                var name = Path.GetFileName(f);
+                if (!_published.Any(s => s.FileName == name) && !_expired.Any(s => s.FileName == name) && !_pending.Any(s => s.FileName == name))
                 {
                     TryDelete(f);
                 }

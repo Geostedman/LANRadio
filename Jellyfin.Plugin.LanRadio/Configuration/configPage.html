@@ -158,6 +158,20 @@
                      Mode: 'Audio', Shuffle: false, Loop: true, PauseWhenNoListeners: true, AudioBitrateKbps: 128, VideoMaxHeight: 720, VideoBitrateKbps: 3000 };
         }
 
+        var AUDIO_Q = [[64, '64 kbps · speech, saves data'], [96, '96 kbps · good for audiobooks'], [128, '128 kbps · standard (default)'],
+                       [192, '192 kbps · high'], [256, '256 kbps · very high'], [320, '320 kbps · maximum']];
+        var VIDEO_H = [[360, '360p'], [480, '480p'], [720, '720p HD (default)'], [1080, '1080p Full HD'], [1440, '1440p'], [2160, '2160p 4K']];
+        var VIDEO_Q = [[1000, '1 Mbps · low'], [2000, '2 Mbps · medium'], [3000, '3 Mbps · good for 720p (default)'],
+                       [5000, '5 Mbps · good for 1080p'], [8000, '8 Mbps · high'], [15000, '15 Mbps · very high']];
+
+        function choice(field, s, label, opts) {
+            var v = +s[field];
+            if (!opts.some(function (o) { return o[0] === v; })) opts = opts.concat([[v, v + ' (custom)']]);
+            return '<div class="selectContainer"><select is="emby-select" data-f="' + field + '" data-num="1" label="' + label + '">' +
+                opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+                '</select></div>';
+        }
+
         function check(field, s, label, desc) {
             return '<div class="checkboxContainer checkboxContainer-withDescription"><label><input is="emby-checkbox" type="checkbox" data-f="' + field + '"' + (s[field] ? ' checked' : '') +
                 '><span>' + label + '</span></label>' + (desc ? '<div class="fieldDescription checkboxFieldDescription">' + desc + '</div>' : '') + '</div>';
@@ -212,11 +226,8 @@
 
                     '<div class="lr-section">Quality</div>' +
                     '<div class="lr-grid">' +
-                        '<div class="inputContainer"><input is="emby-input" type="number" data-f="AudioBitrateKbps" min="32" max="320" label="Audio quality (kbps)" value="' + s.AudioBitrateKbps + '"></div>' +
-                        (isVideo
-                            ? '<div class="inputContainer"><input is="emby-input" type="number" data-f="VideoMaxHeight" min="144" max="2160" label="Max video height (pixels)" value="' + s.VideoMaxHeight + '"></div>' +
-                              '<div class="inputContainer"><input is="emby-input" type="number" data-f="VideoBitrateKbps" min="200" max="50000" label="Video quality (kbps)" value="' + s.VideoBitrateKbps + '"></div>'
-                            : '') +
+                        choice('AudioBitrateKbps', s, 'Audio quality', AUDIO_Q) +
+                        (isVideo ? choice('VideoMaxHeight', s, 'Video resolution', VIDEO_H) + choice('VideoBitrateKbps', s, 'Video quality', VIDEO_Q) : '') +
                     '</div>' +
 
                     '<div class="lr-actions">' +
@@ -255,7 +266,7 @@
             var s = stationAt(el); if (!s) return;
             var f = el.getAttribute('data-f'); if (!f) return;
             if (el.type === 'checkbox') s[f] = el.checked;
-            else if (el.type === 'number') s[f] = parseInt(el.value, 10) || 0;
+            else if (el.type === 'number' || el.getAttribute('data-num')) s[f] = parseInt(el.value, 10) || 0;
             else if (f === 'Id') { s.Id = slug(el.value); slugTouched.add(s); }
             else if (f === 'SourceItemId') { s.SourceItemId = el.value.trim(); s.SourceName = ''; }
             else s[f] = el.value;
