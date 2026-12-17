@@ -167,6 +167,7 @@ public class RadioController : ControllerBase
         {
             station = station.GetStatus(),
             allowControls = config.AllowListenerControls,
+            allowSleepTimer = config.AllowSleepTimer,
             hlsJsUrl = config.HlsJsUrl
         });
     }
@@ -244,6 +245,40 @@ public class RadioController : ControllerBase
         }
 
         station.Enqueue(command, index, position);
+        return NoContent();
+    }
+
+    /// <summary>Sets the sleep timer (pauses the station for everyone): minutes, or index + position (end of chapter); neither clears it.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="minutes">Minutes from now.</param>
+    /// <param name="index">1-based queue index.</param>
+    /// <param name="position">Seconds into that item.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("{id}/sleep")]
+    public IActionResult Sleep([FromRoute] string id, [FromQuery] double? minutes, [FromQuery] int? index, [FromQuery] double? position)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        if (!StationManager.Configuration.AllowSleepTimer)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, "The sleep timer is disabled.");
+        }
+
+        var station = _manager.Get(id);
+        if (station is null)
+        {
+            return NotFound();
+        }
+
+        if (minutes is { } m && (double.IsNaN(m) || m <= 0 || m > 24 * 60))
+        {
+            return BadRequest("minutes must be between 0 and 1440.");
+        }
+
+        station.SetSleep(minutes, index, position);
         return NoContent();
     }
 

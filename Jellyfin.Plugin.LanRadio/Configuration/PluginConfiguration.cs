@@ -20,6 +20,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether listeners may skip / seek the station.</summary>
     public bool AllowListenerControls { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether listeners can set a sleep timer that pauses the station for everyone.</summary>
+    public bool AllowSleepTimer { get; set; } = true;
+
     /// <summary>Gets or sets the HLS segment length in seconds (2-10). Lower = less delay between join and audio.</summary>
     public int SegmentSeconds { get; set; } = 4;
 

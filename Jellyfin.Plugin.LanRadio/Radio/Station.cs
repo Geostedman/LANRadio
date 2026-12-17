@@ -69,6 +69,9 @@ public sealed class Station : IDisposable
     private long _jumpSn = -1;
     private bool _clearOnPublish;
     private bool _paused;
+    private DateTime? _sleepAt;     // sleep timer: pause for everyone at this time...
+    private int? _sleepIndex;       // ...or once this item (0-based)
+    private double? _sleepPosition; // ...reaches this position (end of chapter)
     private bool _idle = true;
 
     /// <summary>
@@ -151,6 +154,45 @@ public sealed class Station : IDisposable
     /// <param name="position">For seek: position in seconds within that item.</param>
     public void Enqueue(string command, int? index = null, double? position = null)
         => _commands.Enqueue(new Command(command.ToLowerInvariant(), index, position));
+
+    /// <summary>Sets or clears the sleep timer, which pauses the station for everyone.</summary>
+    /// <param name="minutes">Pause after this many minutes.</param>
+    /// <param name="index">Or: pause when this item (1-based)...</param>
+    /// <param name="position">...reaches this position in seconds (end of chapter).</param>
+    public void SetSleep(double? minutes, int? index, double? position)
+    {
+        lock (_lock)
+        {
+            _sleepAt = minutes is > 0 ? DateTime.UtcNow.AddMinutes(minutes.Value) : null;
+            _sleepIndex = minutes is null && index is > 0 && position is >= 0 ? index - 1 : null;
+            _sleepPosition = _sleepIndex.HasValue ? position : null;
+            _logger.LogInformation("LAN Radio station {Station}: sleep timer {Timer}", _config.Id,
+                _sleepAt.HasValue ? "at " + _sleepAt.Value.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC"
+                : _sleepIndex.HasValue ? $"at item {_sleepIndex + 1} position {_sleepPosition:0}s" : "off");
+        }
+    }
+
+    private void ClearSleep()
+    {
+        _sleepAt = null;
+        _sleepIndex = null;
+        _sleepPosition = null;
+    }
+
+    private bool SleepDue(DateTime now)
+    {
+        if (_sleepAt is { } at)
+        {
+            return now >= at;
+        }
+
+        if (_sleepIndex is { } idx && _sleepPosition is { } pos && Heard() is { } h)
+        {
+            return h.Segment.QueueIndex > idx || (h.Segment.QueueIndex == idx && h.Offset >= pos);
+        }
+
+        return false;
+    }
 
     /// <summary>Finds a queue entry by item id.</summary>
     /// <param name="itemId">Item id.</param>
@@ -296,6 +338,9 @@ public sealed class Station : IDisposable
                 jumpId = _jumpId,
                 jumpSn = _jumpSn,
                 paused = _paused,
+                sleep = _sleepAt.HasValue
+                    ? new { at = (long?)new DateTimeOffset(_sleepAt.Value, TimeSpan.Zero).ToUnixTimeMilliseconds(), index = (int?)null, position = (double?)null }
+                    : _sleepIndex.HasValue ? new { at = (long?)null, index = (int?)(_sleepIndex.Value + 1), position = _sleepPosition } : null,
                 cursor,
                 timeline
             };
@@ -373,8 +418,15 @@ public sealed class Station : IDisposable
 
         // Pause for everyone = the station streams silence. Players keep "playing", so phones
         // (iPhones especially) don't put the page to sleep, and Resume needs no tap on any device.
+        if (!_paused && pauseResume is null && SleepDue(now))
+        {
+            _logger.LogInformation("LAN Radio station {Station}: sleep timer reached", _config.Id);
+            pauseResume = new Command("pause", null, null);
+        }
+
         if (pauseResume?.Name == "pause" && !_paused)
         {
+            ClearSleep();
             if (Heard() is { } h)
             {
                 _index = h.Segment.QueueIndex;

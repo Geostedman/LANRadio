@@ -31,6 +31,13 @@
                 #LanRadioConfigPage .lr-grow { flex:1; min-width:0; }
                 #LanRadioConfigPage .lr-chip { font-size:.75em; font-weight:600; letter-spacing:.04em; text-transform:uppercase; padding:.25em .6em; border-radius:99px; background:var(--lr-soft); border:1px solid var(--lr-line); white-space:nowrap; }
                 #LanRadioConfigPage .lr-chip.off { opacity:.6; }
+                #LanRadioConfigPage .lr-now { display:flex; align-items:center; gap:.5em; margin-top:.35em; font-size:.88em; flex-wrap:wrap; }
+                #LanRadioConfigPage .lr-now:empty { display:none; }
+                #LanRadioConfigPage .lr-dot { width:.55em; height:.55em; border-radius:50%; background:var(--lr-muted); flex:none; }
+                #LanRadioConfigPage .lr-dot.live { background:#e5484d; box-shadow:0 0 0 3px rgba(229,72,77,.25); }
+                #LanRadioConfigPage .lr-dot.paused { background:#f5b13d; }
+                #LanRadioConfigPage .lr-bar { height:4px; border-radius:2px; background:var(--lr-line); margin-top:.45em; overflow:hidden; max-width:520px; }
+                #LanRadioConfigPage .lr-bar > div { height:100%; background:var(--lr-accent); }
                 #LanRadioConfigPage .lr-chev { transition:transform .15s; opacity:.7; }
                 #LanRadioConfigPage .lr-station.open .lr-chev { transform:rotate(180deg); }
                 #LanRadioConfigPage .lr-body { display:none; padding:.2em 1.2em 1.2em; border-top:1px solid var(--lr-line); }
@@ -95,6 +102,10 @@
                         <div class="fieldDescription checkboxFieldDescription">Changes what everyone hears. Turn off so only this dashboard controls stations.</div>
                     </div>
                     <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label><input is="emby-checkbox" type="checkbox" id="AllowSleepTimer"><span>Sleep timer</span></label>
+                        <div class="fieldDescription checkboxFieldDescription">Listeners can set a timer (or "end of chapter") that pauses the station for everyone. Handy for falling asleep to an audiobook.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
                         <label><input is="emby-checkbox" type="checkbox" id="AllowRemoteListeners"><span>Allow listeners outside your home network</span></label>
                         <div class="fieldDescription checkboxFieldDescription">Off by default. Station pages don't require a Jellyfin login.</div>
                     </div>
@@ -152,6 +163,63 @@
             return '<div class="lr-art' + (big ? ' big' : '') + '">' + img + '</div>';
         }
 
+        // ---------- live "now playing" for each saved station ----------
+        var nowHtml = {}, chapterCache = {}, nowTimer = null;
+        function fmtTime(sec) {
+            sec = Math.max(0, Math.floor(sec || 0));
+            var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
+            return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');
+        }
+        function chaptersFor(id, itemId) {
+            var key = id + '|' + itemId;
+            if (!chapterCache[key]) {
+                chapterCache[key] = fetch(ApiClient.getUrl('Radio/' + encodeURIComponent(id) + '/chapters', { itemId: itemId }))
+                    .then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+            }
+            return chapterCache[key];
+        }
+        function showNow(id, html) {
+            nowHtml[id] = html;
+            var el = page.querySelector('[data-now="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+            if (el) el.innerHTML = html;
+        }
+        function refreshNow() {
+            if (!config || !document.body.contains(page) || page.classList.contains('hide')) return;
+            config.Stations.forEach(function (s) {
+                if (!s.Id) return;
+                fetch(ApiClient.getUrl('Radio/' + encodeURIComponent(s.Id) + '/status'), { cache: 'no-store' })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (d) {
+                        if (!d || !d.station) { showNow(s.Id, ''); return; }
+                        var st = d.station, c = st.cursor;
+                        var state = st.state === 'Playing' || st.state === 'Starting' ? 'live' : st.state === 'Paused' ? 'paused' : '';
+                        var label = st.state === 'Playing' ? 'Playing' : st.state === 'Starting' ? 'Starting' : st.state === 'Paused' ? 'Paused for everyone'
+                            : st.state === 'Idle' ? 'Waiting for listeners' : st.state;
+                        var bits = [];
+                        if (c) {
+                            if (st.queueLength > 1) bits.push('Part ' + c.index + ' of ' + st.queueLength);
+                            bits.push(fmtTime(c.position) + (c.durationSeconds ? ' / ' + fmtTime(c.durationSeconds) : ''));
+                        }
+                        if (st.listeners) bits.push(st.listeners + ' listening');
+                        if (st.sleep) bits.push('😴 ' + (st.sleep.at ? 'sleep in ' + fmtTime((st.sleep.at - st.serverTime) / 1000) : 'sleep at end of chapter'));
+                        var pct = c && c.durationSeconds ? Math.min(100, c.position / c.durationSeconds * 100) : 0;
+                        var render = function (chName) {
+                            showNow(s.Id, '<span class="lr-dot ' + state + '"></span><b>' + esc(label) + '</b>' +
+                                (chName ? '<span>· ' + esc(chName) + '</span>' : '') +
+                                (bits.length ? '<span style="opacity:.75">· ' + esc(bits.join(' · ')) + '</span>' : '') +
+                                (pct ? '<div class="lr-bar" style="flex-basis:100%"><div style="width:' + pct.toFixed(2) + '%"></div></div>' : ''));
+                        };
+                        if (!c) { render(''); return; }
+                        chaptersFor(s.Id, c.itemId).then(function (ch) {
+                            var name = '';
+                            for (var i = 0; i < ch.length; i++) if (ch[i].start <= c.position + 0.5) name = 'Chapter ' + (i + 1) + ' of ' + ch.length + (ch[i].name && !/^\d+$/.test(ch[i].name) ? ' (' + ch[i].name + ')' : '');
+                            render(ch.length > 1 ? name : '');
+                        });
+                    })
+                    .catch(function () { showNow(s.Id, ''); });
+            });
+        }
+
         function newStation() {
             var n = config.Stations.length + 1;
             return { Id: 'station-' + n, Name: 'Station ' + n, Enabled: true, SourceItemId: '', SourceName: '',
@@ -190,7 +258,8 @@
                 '<div class="lr-sum" data-act="toggle">' +
                     artHtml(s.SourceItemId || null, null, isVideo ? 'live_tv' : 'radio') +
                     '<div class="lr-grow"><div class="lr-title">' + esc(s.Name || 'Untitled station') + '</div>' +
-                    '<div class="lr-sub">' + (s.SourceItemId ? esc(s.SourceName || 'Source selected') : 'No source yet') + ' · /Radio/' + esc(s.Id) + '/</div></div>' +
+                    '<div class="lr-sub">' + (s.SourceItemId ? esc(s.SourceName || 'Source selected') : 'No source yet') + ' · /Radio/' + esc(s.Id) + '/</div>' +
+                    '<div class="lr-now" data-now="' + esc(s.Id) + '">' + (nowHtml[s.Id] || '') + '</div></div>' +
                     '<span class="lr-chip">' + (isVideo ? 'Video' : 'Audio') + '</span>' +
                     (s.Enabled ? '' : '<span class="lr-chip off">Off</span>') +
                     '<span class="material-icons lr-chev">expand_more</span>' +
@@ -408,18 +477,26 @@
                 if (config.Stations.length === 1) open.add(config.Stations[0]);
                 page.querySelector('#AllowListenerControls').checked = !!c.AllowListenerControls;
                 page.querySelector('#AllowRemoteListeners').checked = !!c.AllowRemoteListeners;
+                page.querySelector('#AllowSleepTimer').checked = c.AllowSleepTimer !== false;
                 page.querySelector('#SegmentSeconds').value = c.SegmentSeconds || 4;
                 page.querySelector('#lrDirty').textContent = '';
                 render();
                 Dashboard.hideLoadingMsg();
+                refreshNow();
+                clearInterval(nowTimer);
+                nowTimer = setInterval(refreshNow, 3000);
             });
         });
+
+        page.addEventListener('pagehide', function () { clearInterval(nowTimer); nowTimer = null; });
+        page.addEventListener('viewhide', function () { clearInterval(nowTimer); nowTimer = null; });
 
         page.querySelector('#LanRadioConfigForm').addEventListener('submit', function (e) {
             e.preventDefault();
             Dashboard.showLoadingMsg();
             config.AllowListenerControls = page.querySelector('#AllowListenerControls').checked;
             config.AllowRemoteListeners = page.querySelector('#AllowRemoteListeners').checked;
+            config.AllowSleepTimer = page.querySelector('#AllowSleepTimer').checked;
             config.SegmentSeconds = Math.min(10, Math.max(2, parseInt(page.querySelector('#SegmentSeconds').value, 10) || 4));
             var seen = {};
             config.Stations.forEach(function (s) {

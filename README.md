@@ -17,6 +17,10 @@ house, or a "TV channel" of your videos.
   list. Every jump moves the station for everyone.
 - **Pause for everyone / Resume for everyone**, separate from **Tune in / Leave** on one device.
   Phones in the background follow pause and resume.
+- **Sleep timer.** Pause the station for everyone after 15 minutes to 2 hours, or at the end of the
+  chapter. It runs on the server, so it works even when the phones are asleep.
+- **See where you are from the dashboard.** The LAN Radio settings page shows each station's
+  live status, position, chapter and listener count.
 - **Remembers where it left off.** With nobody listening, the station stops and later continues from
   the same spot, even after a server restart.
 - Lock-screen info and controls on phones, with artwork from your library.
@@ -46,6 +50,7 @@ Updates show up in Jellyfin's catalog like any other plugin.
 | **Stop listening on this device** | Leaves on this device only. Nobody else is affected. |
 | **Big round button** | **Pause for everyone / Resume for everyone.** A yellow banner shows on every device while paused. |
 | Slider, −30 / +30, −5m / +5m, ⏮ ⏭ | Moves the station for everyone. |
+| **🌙 Sleep timer** | Pauses the station for everyone after a set time or at the end of the chapter. Can be turned off in the plugin settings. |
 | **Chapters** | Pick a chapter (or a part, for playlists and folders). |
 | Tap the time | Type a time to jump to, like `14:05:00` or `2h 30m`. |
 

@@ -92,6 +92,10 @@
   .sheetHead { position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:center; padding:10px 10px 10px 16px;
                background:var(--card); border-bottom:1px solid #232b34; font-weight:650; }
   body.sheetOpen { overflow:hidden; }
+  .sleepRow { display:flex; justify-content:center; }
+  .sleepBtn svg { width:18px; height:18px; }
+  .sleepBtn.on { background:#2b2440; color:#cbb8ff; border:1px solid #4b3d78; }
+  .sleepNote { color:var(--muted); font-size:14px; padding:12px 16px 4px; }
   .foot { text-align:center; color:var(--muted); font-size:12px; }
   .spin { width:30px; height:30px; border:3px solid rgba(255,255,255,.35); border-top-color:#fff; border-radius:50%; animation:spin .9s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
@@ -141,6 +145,10 @@
   <button class="connect" id="connect">Tune in</button>
   <button class="leave" id="leave" hidden>Stop listening on this device</button>
 
+  <div class="sleepRow" id="sleepRow" hidden>
+    <button class="sm sleepBtn" id="sleepBtn" title="Sleep timer"><svg viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20 10 10 0 0 0 8.9-5.4A8 8 0 0 1 12.3 2z"/></svg><span id="sleepLabel">Sleep timer</span></button>
+  </div>
+
   <div class="controls2" id="controls2">
     <button class="sm" id="prev" title="Previous chapter"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
     <button class="sm" id="back5" title="Back 5 minutes">−5m</button>
@@ -154,6 +162,11 @@
   <button class="tap" id="tap" hidden><span class="tapIcon"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><b>Tap to listen</b><small id="tapSub">The station is live. Your browser needs one tap before it can play sound.</small></button>
 
   <div class="sheetBack" id="sheetBack" hidden></div>
+  <div class="sheet" id="sleepSheet" hidden role="dialog" aria-label="Sleep timer">
+    <div class="sheetHead"><span>Sleep timer</span><button class="sm" id="sleepClose">Done</button></div>
+    <div class="sleepNote">Pauses the station for everyone. Your place is kept, so anyone can press Resume later.</div>
+    <div class="rows" id="sleepRows"></div>
+  </div>
   <div class="sheet" id="sheet" hidden role="dialog" aria-label="Chapters">
     <div class="sheetHead"><span id="sheetTitle">Chapters</span><button class="sm" id="sheetClose">Done</button></div>
     <div class="list" id="chapterList" hidden>
@@ -665,7 +678,50 @@
   let leftByChoice = sessionStorage.getItem('lanradio-left') === '1';            // this device should be playing whenever the station is
   const stationPaused = () => !!st && st.station.state === 'Paused';
 
+  // ---------- sleep timer (runs on the server: pauses the station for everyone) ----------
+  function sleepText() {
+    const sl = st && st.station.sleep;
+    if (!sl) return null;
+    if (sl.at) return 'Sleep in ' + fmt(Math.max(0, (sl.at - serverNow()) / 1000));
+    return 'Sleep at end of chapter';
+  }
+  function updateSleep() {
+    const on = !!(st && st.allowSleepTimer);
+    $('sleepRow').hidden = !on;
+    if (!on) return;
+    const t = sleepText();
+    $('sleepLabel').textContent = t || 'Sleep timer';
+    $('sleepBtn').classList.toggle('on', !!t);
+  }
+  function chapterEnd() {
+    const e = heard(); if (!e) return null;
+    const ch = chapters[e.itemId] || [];
+    const ci = chapterAt(ch, e.pos);
+    if (ch.length > 1 && ci >= 0 && ci + 1 < ch.length) return { index: e.index, position: ch[ci + 1].start, label: 'End of this chapter' };
+    if (e.durationSeconds) return { index: e.index, position: Math.max(0, e.durationSeconds - 1), label: st.station.queueLength > 1 ? 'End of this part' : 'End of this item' };
+    return null;
+  }
+  function openSleep(open) {
+    $('sleepSheet').hidden = $('sheetBack').hidden = !open;
+    document.body.classList.toggle('sheetOpen', open);
+    if (!open) return;
+    const ce = chapterEnd(), active = !!(st && st.station.sleep);
+    const opts = [15, 30, 45, 60, 90, 120].map(m => [`minutes=${m}`, m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`.replace('1.5 hours', '1½ hours')]);
+    if (ce) opts.push([`index=${ce.index}&position=${ce.position.toFixed(1)}`, ce.label]);
+    if (active) opts.unshift(['off', 'Turn off the timer']);
+    $('sleepRows').innerHTML = opts.map(o => `<button class="row" data-q="${o[0]}"><span>${esc(o[1])}</span><span></span></button>`).join('');
+  }
+  async function setSleep(q) {
+    openSleep(false);
+    try {
+      const r = await fetch('sleep' + (q === 'off' ? '' : '?' + q), { method: 'POST' });
+      if (!r.ok) throw new Error((await r.text()) || 'Failed (' + r.status + ')');
+    } catch (e) { setStatus(e.message, true); return; }
+    await poll();
+  }
+
   function updateButtons() {
+    updateSleep();
     const s = st && st.station, ctl = st && st.allowControls;
     const paused = stationPaused();
     const localStalled = listening && media && media.paused && !starting && !reloading && !waitTimer && s && (s.state === 'Playing' || s.state === 'Paused');
@@ -778,7 +834,11 @@
   }
   $('listBtn').onclick = () => setList(!listOpen);
   $('sheetClose').onclick = () => setList(false);
-  $('sheetBack').onclick = () => setList(false);
+  $('sheetBack').onclick = () => { setList(false); openSleep(false); };
+  $('sleepBtn').onclick = () => openSleep(true);
+  $('sleepClose').onclick = () => openSleep(false);
+  $('sleepRows').addEventListener('click', ev => { const b = ev.target.closest('[data-q]'); if (b) setSleep(b.dataset.q); });
+  setInterval(updateSleep, 1000);
   for (const id of ['chapterRows', 'partRows']) {
     $(id).addEventListener('click', ev => {
       const b = ev.target.closest('.row'); if (!b) return;
