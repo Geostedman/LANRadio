@@ -92,7 +92,9 @@
   .sheetHead { position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:center; padding:10px 10px 10px 16px;
                background:var(--card); border-bottom:1px solid #232b34; font-weight:650; }
   body.sheetOpen { overflow:hidden; }
-  .sleepRow { display:flex; justify-content:center; }
+  .sleepRow { display:flex; justify-content:center; gap:10px; flex-wrap:wrap; }
+  .sleepBtn.casting { background:#14324a; color:#8fd3ff; border:1px solid #1f5a80; }
+  .row .sub { color:var(--muted); font-weight:400; }
   .sleepBtn svg { width:18px; height:18px; }
   .sleepBtn.on { background:#2b2440; color:#cbb8ff; border:1px solid #4b3d78; }
   .sleepNote { color:var(--muted); font-size:14px; padding:12px 16px 4px; }
@@ -145,8 +147,9 @@
   <button class="connect" id="connect">Tune in</button>
   <button class="leave" id="leave" hidden>Stop listening on this device</button>
 
-  <div class="sleepRow" id="sleepRow" hidden>
-    <button class="sm sleepBtn" id="sleepBtn" title="Sleep timer"><svg viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20 10 10 0 0 0 8.9-5.4A8 8 0 0 1 12.3 2z"/></svg><span id="sleepLabel">Sleep timer</span></button>
+  <div class="sleepRow" id="extraRow">
+    <button class="sm sleepBtn" id="castBtn" title="Cast to a TV or speaker" hidden><svg viewBox="0 0 24 24"><path d="M1 18v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10zm20-7H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg><span id="castLabel">Cast</span></button>
+    <button class="sm sleepBtn" id="sleepBtn" title="Sleep timer" hidden><svg viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20 10 10 0 0 0 8.9-5.4A8 8 0 0 1 12.3 2z"/></svg><span id="sleepLabel">Sleep timer</span></button>
   </div>
 
   <div class="controls2" id="controls2">
@@ -162,6 +165,11 @@
   <button class="tap" id="tap" hidden><span class="tapIcon"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><b>Tap to listen</b><small id="tapSub">The station is live. Your browser needs one tap before it can play sound.</small></button>
 
   <div class="sheetBack" id="sheetBack" hidden></div>
+  <div class="sheet" id="castSheet" hidden role="dialog" aria-label="Cast">
+    <div class="sheetHead"><span>Cast to a TV or speaker</span><button class="sm" id="castClose">Done</button></div>
+    <div class="sleepNote" id="castNote">The Chromecast plays the station itself, so this phone can leave or lock.</div>
+    <div class="rows" id="castRows"></div>
+  </div>
   <div class="sheet" id="sleepSheet" hidden role="dialog" aria-label="Sleep timer">
     <div class="sheetHead"><span>Sleep timer</span><button class="sm" id="sleepClose">Done</button></div>
     <div class="sleepNote">Pauses the station for everyone. Your place is kept, so anyone can press Resume later.</div>
@@ -686,8 +694,9 @@
     return 'Sleep at end of chapter';
   }
   function updateSleep() {
+    updateCast();
     const on = !!(st && st.allowSleepTimer);
-    $('sleepRow').hidden = !on;
+    $('sleepBtn').hidden = !on;
     if (!on) return;
     const t = sleepText();
     $('sleepLabel').textContent = t || 'Sleep timer';
@@ -701,6 +710,54 @@
     if (e.durationSeconds) return { index: e.index, position: Math.max(0, e.durationSeconds - 1), label: st.station.queueLength > 1 ? 'End of this part' : 'End of this item' };
     return null;
   }
+  // ---------- casting (the server drives the Chromecast, so it works from any browser) ----------
+  let castDevices = null, castBusy = '';
+  function updateCast() {
+    const on = !!(st && st.allowCasting);
+    $('castBtn').hidden = !on;
+    if (!on) return;
+    const c = st.casting || [];
+    $('castLabel').textContent = castBusy || (c.length ? 'Casting to ' + c.map(d => d.name).join(', ') : 'Cast');
+    $('castBtn').classList.toggle('casting', c.length > 0);
+  }
+  function renderCast() {
+    const casting = new Set(((st && st.casting) || []).map(d => d.address));
+    let html = '';
+    if (castDevices === null) html = '<div class="sleepNote">Looking for Chromecasts and speakers…</div>';
+    else if (!castDevices.length) html = '<div class="sleepNote">No Chromecasts or Google speakers found. Make sure they\'re on the same Wi-Fi as the server.</div>';
+    else html = castDevices.map(d => `<button class="row" data-cast="${esc(d.address)}" data-on="${casting.has(d.address) ? 1 : ''}">` +
+      `<span>${esc(d.name)}<br><span class="sub">${esc(d.model || d.address)}</span></span>` +
+      `<span>${casting.has(d.address) ? 'Stop casting' : 'Cast'}</span></button>`).join('');
+    html += '<button class="row" data-cast-refresh="1"><span>Search again</span><span></span></button>';
+    $('castRows').innerHTML = html;
+  }
+  async function loadCastDevices(refresh) {
+    castDevices = null; renderCast();
+    try {
+      const r = await fetch('cast/devices' + (refresh ? '?refresh=true' : ''), { cache: 'no-store' });
+      if (!r.ok) throw new Error((await r.text()) || 'Failed (' + r.status + ')');
+      castDevices = await r.json();
+    } catch (e) { castDevices = []; setStatus(e.message, true); }
+    renderCast();
+  }
+  function openCast(open) {
+    $('castSheet').hidden = $('sheetBack').hidden = !open;
+    document.body.classList.toggle('sheetOpen', open);
+    if (open) loadCastDevices(false);
+  }
+  async function castTo(address, stopIt) {
+    openCast(false);
+    const name = ((castDevices || []).find(d => d.address === address) || {}).name || address;
+    castBusy = stopIt ? 'Stopping…' : 'Starting on ' + name + '…'; updateCast();
+    try {
+      const r = await fetch(`cast/${stopIt ? 'stop' : 'start'}?device=${encodeURIComponent(address)}`, { method: 'POST' });
+      if (!r.ok) throw new Error((await r.text()) || 'Failed (' + r.status + ')');
+      setStatus(stopIt ? '' : 'Casting to ' + name + '. It plays on its own; this phone can leave.');
+    } catch (e) { setStatus(e.message, true); }
+    castBusy = '';
+    await poll();
+  }
+
   function openSleep(open) {
     $('sleepSheet').hidden = $('sheetBack').hidden = !open;
     document.body.classList.toggle('sheetOpen', open);
@@ -834,7 +891,13 @@
   }
   $('listBtn').onclick = () => setList(!listOpen);
   $('sheetClose').onclick = () => setList(false);
-  $('sheetBack').onclick = () => { setList(false); openSleep(false); };
+  $('sheetBack').onclick = () => { setList(false); openSleep(false); openCast(false); };
+  $('castBtn').onclick = () => openCast(true);
+  $('castClose').onclick = () => openCast(false);
+  $('castRows').addEventListener('click', ev => {
+    if (ev.target.closest('[data-cast-refresh]')) { loadCastDevices(true); return; }
+    const b = ev.target.closest('[data-cast]'); if (b) castTo(b.dataset.cast, !!b.dataset.on);
+  });
   $('sleepBtn').onclick = () => openSleep(true);
   $('sleepClose').onclick = () => openSleep(false);
   $('sleepRows').addEventListener('click', ev => { const b = ev.target.closest('[data-q]'); if (b) setSleep(b.dataset.q); });

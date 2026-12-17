@@ -2,8 +2,13 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
+using System.Security.Authentication;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Text.Json;
+using Jellyfin.Plugin.LanRadio.Cast;
 using Jellyfin.Plugin.LanRadio.Radio;
 using MediaBrowser.Common.Net;
 using Microsoft.AspNetCore.Authorization;
@@ -23,16 +28,19 @@ public class RadioController : ControllerBase
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly StationManager _manager;
     private readonly INetworkManager _networkManager;
+    private readonly CastManager _cast;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RadioController"/> class.
     /// </summary>
     /// <param name="manager">Station manager.</param>
     /// <param name="networkManager">Network manager.</param>
-    public RadioController(StationManager manager, INetworkManager networkManager)
+    /// <param name="cast">Cast manager.</param>
+    public RadioController(StationManager manager, INetworkManager networkManager, CastManager cast)
     {
         _manager = manager;
         _networkManager = networkManager;
+        _cast = cast;
     }
 
     /// <summary>Station list page.</summary>
@@ -168,6 +176,8 @@ public class RadioController : ControllerBase
             station = station.GetStatus(),
             allowControls = config.AllowListenerControls,
             allowSleepTimer = config.AllowSleepTimer,
+            allowCasting = config.AllowCasting,
+            casting = _cast.CastingTo(station.Config.Id).Select(d => new { address = d.Address, name = d.Name }),
             hlsJsUrl = config.HlsJsUrl
         });
     }
@@ -280,6 +290,102 @@ public class RadioController : ControllerBase
 
         station.SetSleep(minutes, index, position);
         return NoContent();
+    }
+
+    /// <summary>Lists Chromecasts / Google speakers on the network.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="refresh">Search again instead of using the last result.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Devices.</returns>
+    [HttpGet("{id}/cast/devices")]
+    public async Task<IActionResult> CastDevices([FromRoute] string id, [FromQuery] bool refresh, CancellationToken ct)
+    {
+        if (CastCheck(id, out _) is { } denied)
+        {
+            return denied;
+        }
+
+        var devices = await _cast.DiscoverAsync(refresh, ct).ConfigureAwait(false);
+        NoCache();
+        return Json(devices.Select(d => new { address = d.Address, name = d.Name, model = d.Model }));
+    }
+
+    /// <summary>Casts the station to a device.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="device">Device IP address.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The device.</returns>
+    [HttpPost("{id}/cast/start")]
+    public async Task<IActionResult> CastStart([FromRoute] string id, [FromQuery] string device, CancellationToken ct)
+    {
+        if (CastCheck(id, out var station) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!IPAddress.TryParse(device, out var ip) || !_networkManager.IsInLocalNetwork(ip))
+        {
+            return BadRequest("Pick a device on your local network.");
+        }
+
+        // The device fetches the stream itself, from the address this phone used to reach the server.
+        var baseUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
+        try
+        {
+            var d = await _cast.StartAsync(station!, ip.ToString(), baseUrl, ct).ConfigureAwait(false);
+            return Json(new { address = d.Address, name = d.Name });
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or SocketException or InvalidOperationException or AuthenticationException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, "Couldn't cast to that device: " + ex.Message);
+        }
+    }
+
+    /// <summary>Stops casting to a device.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="device">Device IP address.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("{id}/cast/stop")]
+    public async Task<IActionResult> CastStop([FromRoute] string id, [FromQuery] string device, CancellationToken ct)
+    {
+        if (CastCheck(id, out _) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!IPAddress.TryParse(device, out var ip) || !_networkManager.IsInLocalNetwork(ip))
+        {
+            return BadRequest("Pick a device on your local network.");
+        }
+
+        try
+        {
+            await _cast.StopAsync(ip.ToString(), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or SocketException or AuthenticationException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, "Couldn't reach that device: " + ex.Message);
+        }
+
+        return NoContent();
+    }
+
+    private IActionResult? CastCheck(string id, out Station? station)
+    {
+        station = null;
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        if (!StationManager.Configuration.AllowCasting)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, "Casting is turned off in the LAN Radio settings.");
+        }
+
+        station = _manager.Get(id);
+        return station is null ? NotFound() : null;
     }
 
     private bool Allowed()

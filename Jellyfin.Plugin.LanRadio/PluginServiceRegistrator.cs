@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.LanRadio.Cast;
 using Jellyfin.Plugin.LanRadio.Radio;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
@@ -15,5 +16,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddSingleton<StationManager>();
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<StationManager>());
+        serviceCollection.AddSingleton<CastManager>();
     }
 }

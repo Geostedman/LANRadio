@@ -106,6 +106,14 @@
                         <div class="fieldDescription checkboxFieldDescription">Listeners can set a timer (or "end of chapter") that pauses the station for everyone. Handy for falling asleep to an audiobook.</div>
                     </div>
                     <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label><input is="emby-checkbox" type="checkbox" id="AllowCasting"><span>Chromecast</span></label>
+                        <div class="fieldDescription checkboxFieldDescription">Listeners can send a station to a Chromecast, Google TV or Nest speaker. Jellyfin finds them on your network and drives them itself, so it works from any phone or browser.</div>
+                    </div>
+                    <div class="inputContainer" style="max-width:520px">
+                        <input is="emby-input" type="text" id="CastDeviceAddresses" label="Extra Chromecast addresses (optional)">
+                        <div class="fieldDescription">Only if a device doesn't show up, e.g. <code>192.168.1.125</code>. Separate several with commas.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
                         <label><input is="emby-checkbox" type="checkbox" id="AllowRemoteListeners"><span>Allow listeners outside your home network</span></label>
                         <div class="fieldDescription checkboxFieldDescription">Off by default. Station pages don't require a Jellyfin login.</div>
                     </div>
@@ -201,6 +209,7 @@
                             bits.push(fmtTime(c.position) + (c.durationSeconds ? ' / ' + fmtTime(c.durationSeconds) : ''));
                         }
                         if (st.listeners) bits.push(st.listeners + ' listening');
+                        if (d.casting && d.casting.length) bits.push('📺 casting to ' + d.casting.map(function (x) { return x.name; }).join(', '));
                         if (st.sleep) bits.push('😴 ' + (st.sleep.at ? 'sleep in ' + fmtTime((st.sleep.at - st.serverTime) / 1000) : 'sleep at end of chapter'));
                         var pct = c && c.durationSeconds ? Math.min(100, c.position / c.durationSeconds * 100) : 0;
                         var render = function (chName) {
@@ -478,6 +487,8 @@
                 page.querySelector('#AllowListenerControls').checked = !!c.AllowListenerControls;
                 page.querySelector('#AllowRemoteListeners').checked = !!c.AllowRemoteListeners;
                 page.querySelector('#AllowSleepTimer').checked = c.AllowSleepTimer !== false;
+                page.querySelector('#AllowCasting').checked = c.AllowCasting !== false;
+                page.querySelector('#CastDeviceAddresses').value = c.CastDeviceAddresses || '';
                 page.querySelector('#SegmentSeconds').value = c.SegmentSeconds || 4;
                 page.querySelector('#lrDirty').textContent = '';
                 render();
@@ -497,6 +508,8 @@
             config.AllowListenerControls = page.querySelector('#AllowListenerControls').checked;
             config.AllowRemoteListeners = page.querySelector('#AllowRemoteListeners').checked;
             config.AllowSleepTimer = page.querySelector('#AllowSleepTimer').checked;
+            config.AllowCasting = page.querySelector('#AllowCasting').checked;
+            config.CastDeviceAddresses = page.querySelector('#CastDeviceAddresses').value.trim();
             config.SegmentSeconds = Math.min(10, Math.max(2, parseInt(page.querySelector('#SegmentSeconds').value, 10) || 4));
             var seen = {};
             config.Stations.forEach(function (s) {

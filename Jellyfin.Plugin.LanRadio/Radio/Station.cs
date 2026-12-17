@@ -155,6 +155,19 @@ public sealed class Station : IDisposable
     public void Enqueue(string command, int? index = null, double? position = null)
         => _commands.Enqueue(new Command(command.ToLowerInvariant(), index, position));
 
+    /// <summary>What a Cast device needs: what's playing and whether the station just jumped.</summary>
+    /// <returns>Snapshot.</returns>
+    public CastSnapshot CastInfo()
+    {
+        lock (_lock)
+        {
+            var h = Heard();
+            var e = h?.Segment.Entry ?? (_index < _queue.Count ? _queue[_index] : null);
+            var jumpReady = _jumpSn < 0 || (_published.Count > 0 && _published[^1].Sequence >= _jumpSn);
+            return new CastSnapshot(_jumpId, jumpReady, e?.Title ?? _config.Name, e?.Subtitle, e?.ImageItemId);
+        }
+    }
+
     /// <summary>Sets or clears the sleep timer, which pauses the station for everyone.</summary>
     /// <param name="minutes">Pause after this many minutes.</param>
     /// <param name="index">Or: pause when this item (1-based)...</param>
@@ -1312,3 +1325,11 @@ public sealed class Station : IDisposable
         public double Offset { get; set; }
     }
 }
+
+/// <summary>Station state for casting.</summary>
+/// <param name="JumpId">Increments on every seek / pause / resume.</param>
+/// <param name="JumpReady">Whether the audio after the last jump is published.</param>
+/// <param name="Title">Current title.</param>
+/// <param name="Subtitle">Current subtitle.</param>
+/// <param name="ImageItemId">Item with artwork.</param>
+public sealed record CastSnapshot(long JumpId, bool JumpReady, string Title, string? Subtitle, Guid? ImageItemId);

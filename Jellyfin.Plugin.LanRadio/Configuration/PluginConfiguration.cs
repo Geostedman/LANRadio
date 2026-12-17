@@ -23,6 +23,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether listeners can set a sleep timer that pauses the station for everyone.</summary>
     public bool AllowSleepTimer { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether listeners can cast stations to Chromecasts / Google speakers.</summary>
+    public bool AllowCasting { get; set; } = true;
+
+    /// <summary>Gets or sets extra Cast device addresses (comma separated) for networks where discovery doesn't find them.</summary>
+    public string CastDeviceAddresses { get; set; } = string.Empty;
+
     /// <summary>Gets or sets the HLS segment length in seconds (2-10). Lower = less delay between join and audio.</summary>
     public int SegmentSeconds { get; set; } = 4;
 
