@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.6.0.0",
+        "changelog": "Pages tune in automatically when the station is live (Tap to listen if the browser blocks sound). Tune in button only when nothing is playing.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.6.0.0.zip",
+        "checksum": "f70acf1b37895744f8433d9f31f2ce55",
+        "timestamp": "2026-12-17T18:04:19Z"
+      },
+      {
         "version": "1.5.2.0",
         "changelog": "Fix audio drops on iPhone: sync changes playback speed rarely instead of constantly. Includes the 1.5.1 encoder fix.",
         "targetAbi": "12.4.0.0",

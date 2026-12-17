@@ -41,7 +41,9 @@ Updates show up in Jellyfin's catalog like any other plugin.
 
 | Control | What it does |
 | --- | --- |
-| **Tune in on this device / Leave** | Joins or leaves on this device only. Nobody else is affected. |
+| *(opening the page)* | If the station is live, the page tunes in by itself. Phones that block sound until the first tap show **Tap to listen**. |
+| **Start the station / Tune in** | Shown when nothing is playing yet (or after you stop listening). |
+| **Stop listening on this device** | Leaves on this device only. Nobody else is affected. |
 | **Big round button** | **Pause for everyone / Resume for everyone.** A yellow banner shows on every device while paused. |
 | Slider, −30 / +30, −5m / +5m, ⏮ ⏭ | Moves the station for everyone. |
 | **Chapters** | Pick a chapter (or a part, for playlists and folders). |
