@@ -459,7 +459,7 @@
     $('station').textContent = s.name;
     const onAir = s.state === 'Playing' || s.state === 'Starting';
     $('badge').className = 'badge' + (onAir ? ' on' : '');
-    $('badgeText').textContent = (onAir ? 'Live' : s.state === 'Idle' ? 'Waiting for listeners' : s.state)
+    $('badgeText').textContent = (onAir ? 'Live' : s.state === 'Idle' ? 'Off air' : s.state)
       + (s.listeners ? ` · ${s.listeners} listening` : '');
     updateButtons();
     for (const id of ['back', 'fwd']) $(id).hidden = !ctl;
@@ -470,8 +470,8 @@
     const e = heard();
     if (!e) {
       if (s.state === 'Idle') {
-        $('title').textContent = 'Press play to tune in';
-        $('subtitle').textContent = 'The station starts when someone listens and remembers where it left off.';
+        $('title').textContent = 'Off air';
+        $('subtitle').textContent = 'Tap Start the station. It picks up where it left off.';
       }
       if (s.error) setStatus(s.error, true);
       return;
@@ -785,7 +785,7 @@
     let icon = PAUSE, label = 'Pause for everyone', disabled = !ctl;
     if (localStalled) { icon = PLAY; label = 'Resume on this device'; disabled = false; }
     else if (paused) { icon = PLAY; label = 'Resume for everyone'; }
-    else if (!s || s.state === 'Idle' || s.state === 'Error' || s.state === 'Finished') { icon = PLAY; label = listening ? 'Starting…' : 'Tune in to start'; disabled = true; }
+    else if (!s || s.state === 'Idle' || s.state === 'Error' || s.state === 'Finished') { icon = PLAY; label = listening ? 'Starting…' : 'Not playing yet'; disabled = true; }
     $('play').disabled = disabled || starting;
     $('play').innerHTML = `<svg viewBox="0 0 24 24">${icon}</svg>`;
     $('play').title = label;

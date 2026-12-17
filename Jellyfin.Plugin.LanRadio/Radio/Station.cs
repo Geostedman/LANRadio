@@ -51,6 +51,7 @@ public sealed class Station : IDisposable
     private CancellationTokenSource? _cts;
     private Task? _loop;
     private List<MediaEntry> _queue = new();
+    private DateTime _idleLoadAfter;
     private int _index;
     private double _startOffset;
     private Guid? _resumeItemId;
@@ -477,6 +478,12 @@ public sealed class Station : IDisposable
             {
                 GoIdle();
                 _idle = true;
+            }
+
+            // Load the queue anyway so the page can show where the station will continue from.
+            if (_queue.Count == 0 && now >= _idleLoadAfter && !LoadQueue())
+            {
+                _idleLoadAfter = now.AddMinutes(1);
             }
 
             // Seeking while nobody listens just moves the start point.

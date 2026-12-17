@@ -1,69 +1,77 @@
 [
-    {
-        "guid":  "8f3b2c1e-5a7d-4e2f-9b6c-0d4a1e7f3c92",
-        "name":  "LAN Radio",
-        "description":  "Host live, synchronized audio and video stations that anyone on your LAN can tune into from a web page.",
-        "overview":  "Shared LAN radio / TV stations from your playlists, albums, audiobooks and videos.",
-        "owner":  "Geostedman",
-        "category":  "General",
-        "imageUrl":  "",
-        "versions":  [
-                         {
-                             "version":  "1.8.0.0",
-                             "changelog":  "Chromecast: cast a station to a Chromecast, Google TV or Nest speaker from the player. Jellyfin drives the device itself, so it works from any browser.",
-                             "targetAbi":  "12.4.0.0",
-                             "sourceUrl":  "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.8.0.0.zip",
-                             "checksum":  "5665843b61f8bd42c2471c2a9c7a1610",
-                             "timestamp":  "2026-12-17T18:59:40Z"
-                         },
-                         {
-                             "version":  "1.7.0.0",
-                             "changelog":  "Sleep timer (pause for everyone after a set time or at the end of the chapter). Live now-playing status in the LAN Radio settings.",
-                             "targetAbi":  "12.4.0.0",
-                             "sourceUrl":  "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.7.0.0.zip",
-                             "checksum":  "53bba2f259ddcd88a5c80091a240ca19",
-                             "timestamp":  "2026-12-17T18:33:49Z"
-                         },
-                         {
-                             "version":  "1.6.0.0",
-                             "changelog":  "Pages tune in automatically when the station is live (Tap to listen if the browser blocks sound). Tune in button only when nothing is playing.",
-                             "targetAbi":  "12.4.0.0",
-                             "sourceUrl":  "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.6.0.0.zip",
-                             "checksum":  "f70acf1b37895744f8433d9f31f2ce55",
-                             "timestamp":  "2026-12-17T18:04:19Z"
-                         },
-                         {
-                             "version":  "1.5.2.0",
-                             "changelog":  "Fix audio drops on iPhone: sync changes playback speed rarely instead of constantly. Includes the 1.5.1 encoder fix.",
-                             "targetAbi":  "12.4.0.0",
-                             "sourceUrl":  "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.5.2.0.zip",
-                             "checksum":  "e26532398d02d8afdd610eea39c13231",
-                             "timestamp":  "2026-12-17T06:19:10Z"
-                         },
-                         {
-                             "version":  "1.5.1.0",
-                             "changelog":  "Fix choppy playback on servers where ffmpeg runs slower than real time; quality settings are now dropdowns.",
-                             "targetAbi":  "12.4.0.0",
-                             "sourceUrl":  "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.5.1.0.zip",
-                             "checksum":  "2fc12d45f8cea77c5eeab800478cd24b",
-                             "timestamp":  "2026-12-17T06:17:28Z"
-                         },
-                         {
-                             "version":  "1.5.0.0",
-                             "changelog":  "Redesigned settings page: live library search with artwork, collapsible station cards, clearer options.",
-                             "targetAbi":  "12.4.0.0",
-                             "sourceUrl":  "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.5.0.0.zip",
-                             "checksum":  "52ca5860795589aed433155e47ce005b",
-                             "timestamp":  "2026-12-17T06:06:53Z"
-                         },
-                         {
-                             "version":  "1.4.1.0",
-                             "changelog":  "First public release: synced audio/video stations, chapters, pause/resume for everyone.",
-                             "targetAbi":  "12.4.0.0",
-                             "sourceUrl":  "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.4.1.0.zip",
-                             "checksum":  "f2dd192e368a8abd1247aac153724bb9",
-                             "timestamp":  "2026-12-17T06:01:06Z"
-                         }
-                     ]
-    }
+  {
+    "guid": "8f3b2c1e-5a7d-4e2f-9b6c-0d4a1e7f3c92",
+    "name": "LAN Radio",
+    "description": "Host live, synchronized audio and video stations that anyone on your LAN can tune into from a web page.",
+    "overview": "Shared LAN radio / TV stations from your playlists, albums, audiobooks and videos.",
+    "owner": "Geostedman",
+    "category": "General",
+    "imageUrl": "",
+    "versions": [
+      {
+        "version": "1.8.1.0",
+        "changelog": "The player shows the book and your place while the station is off air, and the idle wording matches the Start / Tune in buttons.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.8.1.0.zip",
+        "checksum": "cfd95587471472dc4403d395c2c3db5e",
+        "timestamp": "2026-12-17T19:06:37Z"
+      },
+      {
+        "version": "1.8.0.0",
+        "changelog": "Chromecast: cast a station to a Chromecast, Google TV or Nest speaker from the player. Jellyfin drives the device itself, so it works from any browser.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.8.0.0.zip",
+        "checksum": "5665843b61f8bd42c2471c2a9c7a1610",
+        "timestamp": "2026-12-17T18:59:40Z"
+      },
+      {
+        "version": "1.7.0.0",
+        "changelog": "Sleep timer (pause for everyone after a set time or at the end of the chapter). Live now-playing status in the LAN Radio settings.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.7.0.0.zip",
+        "checksum": "53bba2f259ddcd88a5c80091a240ca19",
+        "timestamp": "2026-12-17T18:33:49Z"
+      },
+      {
+        "version": "1.6.0.0",
+        "changelog": "Pages tune in automatically when the station is live (Tap to listen if the browser blocks sound). Tune in button only when nothing is playing.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.6.0.0.zip",
+        "checksum": "f70acf1b37895744f8433d9f31f2ce55",
+        "timestamp": "2026-12-17T18:04:19Z"
+      },
+      {
+        "version": "1.5.2.0",
+        "changelog": "Fix audio drops on iPhone: sync changes playback speed rarely instead of constantly. Includes the 1.5.1 encoder fix.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.5.2.0.zip",
+        "checksum": "e26532398d02d8afdd610eea39c13231",
+        "timestamp": "2026-12-17T06:19:10Z"
+      },
+      {
+        "version": "1.5.1.0",
+        "changelog": "Fix choppy playback on servers where ffmpeg runs slower than real time; quality settings are now dropdowns.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.5.1.0.zip",
+        "checksum": "2fc12d45f8cea77c5eeab800478cd24b",
+        "timestamp": "2026-12-17T06:17:28Z"
+      },
+      {
+        "version": "1.5.0.0",
+        "changelog": "Redesigned settings page: live library search with artwork, collapsible station cards, clearer options.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.5.0.0.zip",
+        "checksum": "52ca5860795589aed433155e47ce005b",
+        "timestamp": "2026-12-17T06:06:53Z"
+      },
+      {
+        "version": "1.4.1.0",
+        "changelog": "First public release: synced audio/video stations, chapters, pause/resume for everyone.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.4.1.0.zip",
+        "checksum": "f2dd192e368a8abd1247aac153724bb9",
+        "timestamp": "2026-12-17T06:01:06Z"
+      }
+    ]
+  }
 ]
