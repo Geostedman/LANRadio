@@ -66,29 +66,6 @@ together.
 Browsers other than Safari load [hls.js](https://github.com/video-dev/hls.js) from jsDelivr. To avoid
 that internet dependency, set *HlsJsUrl* in the plugin's XML config to a local copy.
 
-## Building
-
-Needs the .NET 10 SDK.
-
-```powershell
-dotnet build Jellyfin.Plugin.LanRadio -c Release
-```
-
-To publish a release to this repository:
-
-```powershell
-.\pack.ps1 -Version 1.5.0.0 -Changelog "What changed"
-git add manifest.json dist
-git commit -m "Release 1.5.0.0"
-git push
-```
-
-`.\pack.ps1 -Local -Version …` plus `.\serve.ps1` instead serves a test repository from your own PC
-on port 8765.
-
-For older Jellyfin (10.11): `dotnet build -c Release -p:JellyfinVersion=10.11.11 -p:TargetFramework=net9.0`
-and pass `-TargetAbi 10.11.0.0` to `pack.ps1`. Not tested.
-
 ## License
 
 [MIT](LICENSE)
