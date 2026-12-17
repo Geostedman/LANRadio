@@ -252,7 +252,7 @@
   // mode: 'mse' = hls.js (precise; seeks are exact), 'native' = iPhone/iPad WebKit player
   // (clock readings are noisier and seeks are coarse, so correct gently), 'none' = can't sync.
   let mode = 'none', lastHardSeek = 0, waitTimer = null, attachAt = 0;
-  let nativeHist = [], nativeBroken = false, seekCheck = null, rateState = 1;
+  let nativeHist = [], nativeBroken = false, seekCheck = null, rateState = 1, mseHist = [];
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   function setRate(r) { if (media.playbackRate !== r) media.playbackRate = r; }
   function showSync(drift, note, how) {
@@ -260,7 +260,7 @@
       `Synced to the station clock (${drift >= 0 ? '+' : '−'}${Math.abs(drift).toFixed(2)}s, ${how || 'precise player'})`);
   }
   function resetSync() {
-    nativeHist = []; seekCheck = null; rateState = 1; nativeSamples = []; nativeBase = 0;
+    nativeHist = []; mseHist = []; seekCheck = null; rateState = 1; nativeSamples = []; nativeBase = 0;
     if (waitTimer) { clearTimeout(waitTimer); waitTimer = null; }
   }
 
@@ -284,14 +284,24 @@
         waitTimer = setTimeout(() => { waitTimer = null; if (listening && wantPlay) media.play().catch(() => { }); }, wait * 1000);
         return;
       }
-      if (Math.abs(drift) > 0.4 && Date.now() - lastHardSeek > 2000) {
-        lastHardSeek = Date.now(); setRate(1); media.currentTime = want + 0.05;
-      } else if (Math.abs(drift) > 0.03) {
-        setRate(1 - clamp(drift * 0.2, -0.05, 0.05));
-      } else {
-        setRate(1);
+      if (Math.abs(drift) > 0.5 && Date.now() - lastHardSeek > 2000) {
+        lastHardSeek = Date.now(); setRate(1); rateState = 1; mseHist = [];
+        media.currentTime = want + 0.05;
+        showSync(drift);
+        return;
       }
-      showSync(drift);
+      // Every playbackRate change makes iPhones drop a little audio, so change it rarely: judge
+      // on the median of recent readings (ignores blips at segment boundaries), step to a small
+      // fixed rate only when clearly off, and go back to normal once caught up.
+      mseHist.push(drift);
+      if (mseHist.length > 6) mseHist.shift();
+      const med = [...mseHist].sort((a, b) => a - b)[mseHist.length >> 1];
+      if (mseHist.length >= 4) {
+        if (rateState === 1 && Math.abs(med) > 0.1) rateState = med > 0 ? 0.98 : 1.02;
+        else if (rateState !== 1 && (Math.abs(med) < 0.02 || (rateState < 1) !== (med > 0))) rateState = 1;
+        setRate(rateState);
+      }
+      showSync(med);
       return;
     }
 

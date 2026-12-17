@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.5.2.0",
+        "changelog": "Fix audio drops on iPhone: sync changes playback speed rarely instead of constantly. Includes the 1.5.1 encoder fix.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.5.2.0.zip",
+        "checksum": "e26532398d02d8afdd610eea39c13231",
+        "timestamp": "2026-12-17T06:19:10Z"
+      },
+      {
         "version": "1.5.1.0",
         "changelog": "Fix choppy playback on servers where ffmpeg runs slower than real time; quality settings are now dropdowns.",
         "targetAbi": "12.4.0.0",
