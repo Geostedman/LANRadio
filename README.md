@@ -18,7 +18,9 @@ house, or a "TV channel" of your videos.
 - **Pause for everyone / Resume for everyone**, separate from **Tune in / Leave** on one device.
   Phones in the background follow pause and resume.
 - **Sleep timer.** Pause the station for everyone after 15 minutes to 2 hours, or at the end of the
-  chapter. It runs on the server, so it works even when the phones are asleep.
+  chapter. It runs on the server, so it works even when the phones are asleep. If you drifted off,
+  one tap goes back to where the timer was last set.
+- **Undo and bookmarks.** Take back an accidental jump, and save spots in a list everyone shares.
 - **Chromecast.** Send a station to a Chromecast, Google TV or Nest speaker from any phone's
   player. Jellyfin finds the devices and drives them itself, so it works in any browser, no HTTPS
   needed. A Chromecast plays the live stream but isn't sample-synced with the phones.
@@ -66,6 +68,9 @@ Open a station (or the station list) on your phone, then:
 | **📺 Cast** | Lists the Chromecasts and Google speakers on your network. Tap one to play the station on it, tap again to stop. The TV keeps playing after your phone leaves. |
 | **AirPlay** | On Apple devices, once tuned in: opens Apple's picker. To stop, tap it again and pick the iPhone. |
 | **🌙 Sleep timer** | Pauses the station for everyone after a set time or at the end of the chapter. Can be turned off in the plugin settings. |
+| **After the sleep timer** | Choose **Go back to** (where the timer was last set) or **Continue**. |
+| **Undo jump / Redo** | Takes back the latest jumps (up to 10). Shown for 15 minutes after a jump. |
+| **Bookmarks** | Save the current spot, jump to a saved one, rename or remove it. Shared by everyone listening. |
 | **Chapters** | Pick a chapter (or a part, for playlists and folders). |
 | Tap the time | Type a time to jump to, like `14:05:00` or `2h 30m`. |
 

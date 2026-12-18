@@ -103,6 +103,15 @@
   .row .sub { color:var(--muted); font-weight:400; }
   .sleepBtn svg { width:18px; height:18px; }
   .sleepBtn.on { background:#2b2440; color:#cbb8ff; border:1px solid #4b3d78; }
+  .sleepCard { background:#211b35; color:#e3d9ff; border:1px solid #4b3d78; border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:12px; font-size:15px; line-height:1.4; }
+  .sleepCardBtns { display:flex; gap:10px; flex-wrap:wrap; }
+  .sleepCardBtns .sm { flex:1 1 auto; }
+  #sleepBack { background:#4b3d78; color:#fff; }
+  .markRow { display:flex; align-items:center; border-top:1px solid #232b34; }
+  .markRow .row { border-top:0; flex:1; min-width:0; }
+  .markRow .row span:first-child { overflow-wrap:anywhere; }
+  .markRow .row:disabled { opacity:.5; }
+  .markRow .icon { flex:none; width:44px; height:44px; padding:0; background:none; border:0; color:var(--muted); font-size:17px; }
   .sleepNote { color:var(--muted); font-size:14px; padding:12px 16px 4px; }
   .foot { text-align:center; color:var(--muted); font-size:12px; }
   .spin { width:30px; height:30px; border:3px solid rgba(255,255,255,.35); border-top-color:#fff; border-radius:50%; animation:spin .9s linear infinite; }
@@ -120,6 +129,14 @@
   </header>
 
   <div class="banner" id="banner" hidden>⏸ Paused for everyone. Anyone can press Resume.</div>
+
+  <div class="sleepCard" id="sleepCard" hidden>
+    <div><b>The sleep timer stopped the station.</b><br><span id="sleepCardText"></span></div>
+    <div class="sleepCardBtns">
+      <button class="sm" id="sleepBack"></button>
+      <button class="sm" id="sleepContinue"></button>
+    </div>
+  </div>
 
   <div class="art" id="art">
     <span class="ph">📻</span>
@@ -153,7 +170,13 @@
   <button class="connect" id="connect">Tune in</button>
   <button class="leave" id="leave" hidden>Stop listening on this device</button>
 
+  <div class="sleepRow" id="undoRow" hidden>
+    <button class="sm sleepBtn" id="undoBtn" title="Go back to where the station was before the last jump"><svg viewBox="0 0 24 24"><path d="M12.5 8C9.9 8 7.5 9 5.700 10.600L2 7v9h9l-3.600-3.600A8 8 0 0 1 20.100 16l2.400-.800A10.500 10.500 0 0 0 12.500 8z"/></svg><span id="undoLabel">Undo jump</span></button>
+    <button class="sm sleepBtn" id="redoBtn" title="Redo the jump"><svg viewBox="0 0 24 24"><path d="M18.400 10.600A10.500 10.500 0 0 0 1.500 15.200l2.400.800a8 8 0 0 1 12.700-3.600L13 16h9V7z"/></svg><span id="redoLabel">Redo</span></button>
+  </div>
+
   <div class="sleepRow" id="extraRow">
+    <button class="sm sleepBtn" id="markBtn" title="Bookmarks" hidden><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span>Bookmarks</span></button>
     <button class="sm sleepBtn" id="castBtn" title="Cast to a TV or speaker" hidden><svg viewBox="0 0 24 24"><path d="M1 18v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10zm20-7H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg><span id="castLabel">Cast</span></button>
     <button class="sm sleepBtn" id="airBtn" title="AirPlay to an Apple TV or speaker" hidden><svg viewBox="0 0 24 24"><path d="M6 22h12l-6-6zM21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v-2H3V5h18v12h-4v2h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg><span id="airLabel">AirPlay</span></button>
     <button class="sm sleepBtn" id="sleepBtn" title="Sleep timer" hidden><svg viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20 10 10 0 0 0 8.9-5.4A8 8 0 0 1 12.3 2z"/></svg><span id="sleepLabel">Sleep timer</span></button>
@@ -176,6 +199,10 @@
     <div class="sheetHead"><span>Cast to a TV or speaker</span><button class="sm" id="castClose">Done</button></div>
     <div class="sleepNote" id="castNote">The Chromecast plays the station itself, so this phone can leave or lock.</div>
     <div class="rows" id="castRows"></div>
+  </div>
+  <div class="sheet" id="markSheet" hidden role="dialog" aria-label="Bookmarks">
+    <div class="sheetHead"><span>Bookmarks</span><button class="sm" id="markClose">Done</button></div>
+    <div class="rows" id="markRows"></div>
   </div>
   <div class="sheet" id="sleepSheet" hidden role="dialog" aria-label="Sleep timer">
     <div class="sheetHead"><span>Sleep timer</span><button class="sm" id="sleepClose">Done</button></div>
@@ -292,14 +319,25 @@
   // (clock readings are noisier and seeks are coarse, so correct gently), 'none' = can't sync.
   let mode = 'none', lastHardSeek = 0, waitTimer = null, attachAt = 0;
   let nativeHist = [], nativeBroken = false, seekCheck = null, rateState = 1, mseHist = [];
+  let seekLead = 0.05, seekLanding = false, alignUntil = 0, alignSeeks = 0;
+  const stats = { seeks: 0, rates: 0, stalls: 0 };
+  let showStats = false;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   function setRate(r) { if (media.playbackRate !== r) media.playbackRate = r; }
   function showSync(drift, note, how) {
     $('sync').textContent = note || (drift == null ? '' :
-      `Synced to the station clock (${drift >= 0 ? '+' : '−'}${Math.abs(drift).toFixed(2)}s, ${how || 'precise player'})`);
+      `Synced to the station clock (${drift >= 0 ? '+' : '−'}${Math.abs(drift).toFixed(2)}s, ${how || 'precise player'})`) + (showStats ? syncStats() : '');
+  }
+  // Tap the sync line for details, to tell a slow network apart from a slow player.
+  function syncStats() {
+    let ahead = 0;
+    if (media) for (let i = 0; i < media.buffered.length; i++)
+      if (media.buffered.start(i) <= media.currentTime + 0.1 && media.buffered.end(i) > media.currentTime) ahead = media.buffered.end(i) - media.currentTime;
+    return ` · buffer ${ahead.toFixed(1)}s · ${stats.stalls} stalls · ${stats.seeks} jumps · ${stats.rates} speed changes · jump cost ${seekLead.toFixed(2)}s`;
   }
   function resetSync() {
     nativeHist = []; mseHist = []; seekCheck = null; rateState = 1; nativeSamples = []; nativeBase = 0;
+    seekLanding = false; alignUntil = Date.now() + 15000; alignSeeks = 3;
     if (waitTimer) { clearTimeout(waitTimer); waitTimer = null; }
   }
 
@@ -324,21 +362,33 @@
         waitTimer = setTimeout(() => { waitTimer = null; if (listening && wantPlay) media.play().catch(() => { }); }, wait * 1000);
         return;
       }
-      if (Math.abs(drift) > 0.5 && Date.now() - lastHardSeek > 2000) {
-        lastHardSeek = Date.now(); setRate(1); rateState = 1; mseHist = [];
-        media.currentTime = want + 0.05;
-        showSync(drift);
-        return;
-      }
-      // Every playbackRate change makes iPhones drop a little audio, so change it rarely: judge
-      // on the median of recent readings (ignores blips at segment boundaries), step to a small
-      // fixed rate only when clearly off, and go back to normal once caught up.
+      // Judge on the median of recent readings (ignores blips at segment boundaries).
       mseHist.push(drift);
       if (mseHist.length > 6) mseHist.shift();
       const med = [...mseHist].sort((a, b) => a - b)[mseHist.length >> 1];
+      const off = Math.abs(med), now = Date.now();
+      // A seek takes some devices (iPads) most of a second, so they land that much behind. Learn
+      // it from where the last seek landed and aim ahead next time.
+      if (seekLanding && mseHist.length >= 2) {
+        seekLanding = false;
+        if (off < 2) seekLead = clamp(seekLead - med, 0, 2);
+      }
+      // Seeking is audible, so only do it right after tuning in or a station jump (the sound is
+      // only just starting), or when too far off to catch up by playing slightly faster.
+      const aligning = now < alignUntil && alignSeeks > 0 && off > 0.5 && mseHist.length >= 2;
+      const lost = off > 2.5 && mseHist.length >= 3 && now - lastHardSeek > 10000;
+      if (aligning || lost) {
+        if (aligning) alignSeeks--;
+        lastHardSeek = now; setRate(1); rateState = 1; mseHist = []; seekLanding = true; stats.seeks++;
+        media.currentTime = want + seekLead;
+        showSync(med);
+        return;
+      }
+      // Every playbackRate change makes iPhones drop a little audio, so change it rarely: step to
+      // one fixed rate only when clearly off, and hold it until caught up.
       if (mseHist.length >= 4) {
-        if (rateState === 1 && Math.abs(med) > 0.1) rateState = med > 0 ? 0.98 : 1.02;
-        else if (rateState !== 1 && (Math.abs(med) < 0.02 || (rateState < 1) !== (med > 0))) rateState = 1;
+        if (rateState === 1 && off > 0.1) { const r = off > 0.4 ? 0.05 : 0.02; rateState = med > 0 ? 1 - r : 1 + r; stats.rates++; }
+        else if (rateState !== 1 && (off < 0.03 || (rateState < 1) !== (med > 0))) rateState = 1;
         setRate(rateState);
       }
       showSync(med);
@@ -357,8 +407,9 @@
     }
     if (nativeBroken) { setRate(1); showSync(null, 'Playing (sync unavailable on this device)'); return; }
     if (nativeHist.length < 4 || spread > 0.6) { showSync(med, null, 'built-in player, measuring'); return; }
-    if (Math.abs(med) > 0.8 && Date.now() - lastHardSeek > 12000) {
-      lastHardSeek = Date.now(); setRate(1); rateState = 1;
+    // Same idea as above: jump early on, later only when far off (smaller gaps close by speed).
+    if (Math.abs(med) > (Date.now() - attachAt < 20000 ? 0.8 : 2.5) && Date.now() - lastHardSeek > 12000) {
+      lastHardSeek = Date.now(); stats.seeks++; setRate(1); rateState = 1;
       media.currentTime = Math.max(0, media.currentTime - med);
       nativeHist = []; seekCheck = { at: Date.now() + 8000, sign: Math.sign(med) };
       return;
@@ -735,6 +786,11 @@
     });
   }
 
+  for (const el of [$('audio'), $('video')]) {
+    el.addEventListener('waiting', () => { if (listening && el === media && !starting && !media.seeking) stats.stalls++; });
+  }
+  $('sync').onclick = () => { showStats = !showStats; };
+
   function loadScript(src) {
     return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('Could not load hls.js from ' + src)); document.head.appendChild(el); });
   }
@@ -829,7 +885,11 @@
     const ce = chapterEnd(), active = !!(st && st.station.sleep);
     const opts = [15, 30, 45, 60, 90, 120].map(m => [`minutes=${m}`, m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`.replace('1.5 hours', '1½ hours')]);
     if (ce) opts.push([`index=${ce.index}&position=${ce.position.toFixed(1)}`, ce.label]);
-    if (active) opts.unshift(['off', 'Turn off the timer']);
+    if (active) {
+      const at = st.station.sleep.at;
+      if (at) opts.unshift([`minutes=${Math.min(1440, Math.max(0, (at - serverNow()) / 60000) + 15).toFixed(2)}`, 'Add 15 minutes']);
+      opts.unshift(['off', 'Turn off the timer']);
+    }
     $('sleepRows').innerHTML = opts.map(o => `<button class="row" data-q="${o[0]}"><span>${esc(o[1])}</span><span></span></button>`).join('');
   }
   async function setSleep(q) {
@@ -841,8 +901,68 @@
     await poll();
   }
 
+  // ---------- places: undo, going back after the sleep timer, bookmarks ----------
+  function ago(seconds) {
+    const m = Math.round(seconds / 60);
+    return m < 1 ? 'less than a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  }
+  function updatePlaces() {
+    const s = st && st.station, ctl = !!(st && st.allowControls), c = s && s.cursor;
+    const place = p => (c && c.itemId !== p.itemId ? p.title + ' ' : '') + fmt(p.position);
+    $('markBtn').hidden = !ctl || !c;
+    $('undoBtn').hidden = !ctl || !s.undo;
+    $('redoBtn').hidden = !ctl || !s.redo;
+    $('undoRow').hidden = $('undoBtn').hidden && $('redoBtn').hidden;
+    if (ctl && s.undo) $('undoLabel').textContent = 'Undo jump, back to ' + place(s.undo);
+    if (ctl && s.redo) $('redoLabel').textContent = 'Redo';
+    const sr = ctl && s.sleepRewind;
+    $('sleepCard').hidden = !sr;
+    if (!sr) return;
+    const gap = c && c.itemId === sr.itemId ? c.position - sr.position : 0;
+    $('sleepCardText').textContent = 'If you drifted off, go back to where the timer was last set' + (gap > 0 ? `, ${ago(gap)} earlier.` : '.');
+    $('sleepBack').textContent = 'Go back to ' + place(sr);
+    $('sleepContinue').hidden = s.state !== 'Paused';
+    $('sleepContinue').textContent = 'Continue' + (c ? ' from ' + fmt(c.position) : '');
+  }
+
+  let marks = null;
+  function renderMarks() {
+    let html = '<button class="row" data-add="1"><span><b>+ Bookmark this spot</b></span><span></span></button>';
+    if (marks === null) html += '<div class="sleepNote">Loading…</div>';
+    else if (!marks.length) html += '<div class="sleepNote">No bookmarks yet. Everyone listening shares the same list.</div>';
+    else html += marks.map((m, i) => `<div class="markRow"><button class="row" data-go="${i}"${m.index ? '' : ' disabled'}>` +
+      `<span>${esc(m.name)}<br><span class="sub">${esc(m.index ? m.title : 'No longer part of this station')}</span></span><span>${fmt(m.position)}</span></button>` +
+      `<button class="icon" data-rename="${i}" title="Rename" aria-label="Rename">✎</button><button class="icon" data-remove="${i}" title="Remove" aria-label="Remove">✕</button></div>`).join('');
+    $('markRows').innerHTML = html;
+  }
+  async function loadMarks() {
+    try {
+      const r = await fetch('bookmarks', { cache: 'no-store' });
+      if (!r.ok) throw new Error('Could not load bookmarks (' + r.status + ')');
+      marks = await r.json();
+    } catch (e) { marks = []; openMarks(false); setStatus(e.message, true); }
+    renderMarks();
+  }
+  function openMarks(open) {
+    $('markSheet').hidden = $('sheetBack').hidden = !open;
+    document.body.classList.toggle('sheetOpen', open);
+    if (open) { marks = null; renderMarks(); loadMarks(); }
+  }
+  async function changeMark(path, method) {
+    try {
+      const r = await fetch('bookmarks' + path, { method });
+      if (!r.ok) throw new Error((await r.text()) || 'Failed (' + r.status + ')');
+    } catch (e) { openMarks(false); setStatus(e.message, true); return; }
+    await loadMarks();
+  }
+  function addMark() {
+    const e = heard(), ch = e ? chapters[e.itemId] || [] : [], ci = e ? chapterAt(ch, e.pos) : -1;
+    changeMark('?name=' + encodeURIComponent(ci >= 0 ? ch[ci].name : e ? e.title : ''), 'POST');
+  }
+
   function updateButtons() {
     updateSleep();
+    updatePlaces();
     updateAirPlay();
     const s = st && st.station, ctl = st && st.allowControls;
     const paused = stationPaused();
@@ -957,13 +1077,29 @@
   }
   $('listBtn').onclick = () => setList(!listOpen);
   $('sheetClose').onclick = () => setList(false);
-  $('sheetBack').onclick = () => { setList(false); openSleep(false); openCast(false); };
+  $('sheetBack').onclick = () => { setList(false); openSleep(false); openCast(false); openMarks(false); };
   $('castBtn').onclick = () => openCast(true);
   $('airBtn').onclick = showAirPlay;
   $('castClose').onclick = () => openCast(false);
   $('castRows').addEventListener('click', ev => {
     if (ev.target.closest('[data-cast-refresh]')) { loadCastDevices(true); return; }
     const b = ev.target.closest('[data-cast]'); if (b) castTo(b.dataset.cast, !!b.dataset.on);
+  });
+  $('undoBtn').onclick = () => stationControl('undo');
+  $('redoBtn').onclick = () => stationControl('redo');
+  $('sleepBack').onclick = () => stationControl('sleeprewind');
+  $('sleepContinue').onclick = () => stationControl('resume');
+  $('markBtn').onclick = () => openMarks(true);
+  $('markClose').onclick = () => openMarks(false);
+  $('markRows').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.add) { addMark(); return; }
+    const m = marks && marks[b.dataset.go ?? b.dataset.rename ?? b.dataset.remove]; if (!m) return;
+    if (b.dataset.go) { openMarks(false); seekTo(m.index, m.position); }
+    else if (b.dataset.rename) {
+      const name = prompt('Name this bookmark', m.name);
+      if (name && name.trim()) changeMark(`/${m.id}?name=${encodeURIComponent(name.trim())}`, 'POST');
+    } else if (confirm(`Remove "${m.name}"?`)) changeMark('/' + m.id, 'DELETE');
   });
   $('sleepBtn').onclick = () => openSleep(true);
   $('sleepClose').onclick = () => openSleep(false);

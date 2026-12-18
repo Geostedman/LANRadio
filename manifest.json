@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.11.0.0",
+        "changelog": "Go back to where the sleep timer was set, undo jumps, and bookmarks. Fixes repeated skipping on devices that are slow to seek (iPad): they now catch up by playing slightly faster.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.11.0.0.zip",
+        "checksum": "b306a7a1a00ddd9ad72adb574d15b66c",
+        "timestamp": "2026-12-18T04:21:18Z"
+      },
+      {
         "version": "1.10.0.0",
         "changelog": "Home screen icon: add a station to your phone's home screen with its own icon and name. Opens full screen on iPhone and iPad.",
         "targetAbi": "12.4.0.0",

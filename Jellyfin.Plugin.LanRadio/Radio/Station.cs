@@ -20,7 +20,7 @@ namespace Jellyfin.Plugin.LanRadio.Radio;
 /// HLS playlist. Every listener plays the same playlist near its live edge, so everyone hears
 /// the same thing at (nearly) the same moment.
 /// </summary>
-public sealed class Station : IDisposable
+public sealed partial class Station : IDisposable
 {
     private const int WindowSize = 8;          // segments listed in the live playlist
     private const int LeadSegments = 3;        // segments published ahead of their air time
@@ -41,6 +41,7 @@ public sealed class Station : IDisposable
     private readonly ILogger _logger;
     private readonly string _workDir;
     private readonly string _statePath;
+    private readonly string _bookmarksPath;
     private readonly List<Segment> _published = new();
     private readonly Queue<Segment> _expired = new();
     private readonly Queue<Segment> _pending = new();
@@ -94,6 +95,7 @@ public sealed class Station : IDisposable
         _logger = logger;
         _workDir = Path.Combine(workRoot, config.Id);
         _statePath = Path.Combine(stateRoot, "position-" + config.Id + ".json");
+        _bookmarksPath = Path.Combine(stateRoot, "bookmarks-" + config.Id + ".json");
     }
 
     /// <summary>Gets the config.</summary>
@@ -180,6 +182,12 @@ public sealed class Station : IDisposable
             _sleepAt = minutes is > 0 ? DateTime.UtcNow.AddMinutes(minutes.Value) : null;
             _sleepIndex = minutes is null && index is > 0 && position is >= 0 ? index - 1 : null;
             _sleepPosition = _sleepIndex.HasValue ? position : null;
+            ForgetSleepPlace();
+            if (_sleepAt.HasValue || _sleepIndex.HasValue)
+            {
+                _sleepPlace = CurrentPlace();
+            }
+
             _logger.LogInformation("LAN Radio station {Station}: sleep timer {Timer}", _config.Id,
                 _sleepAt.HasValue ? "at " + _sleepAt.Value.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC"
                 : _sleepIndex.HasValue ? $"at item {_sleepIndex + 1} position {_sleepPosition:0}s" : "off");
@@ -355,6 +363,9 @@ public sealed class Station : IDisposable
                 sleep = _sleepAt.HasValue
                     ? new { at = (long?)new DateTimeOffset(_sleepAt.Value, TimeSpan.Zero).ToUnixTimeMilliseconds(), index = (int?)null, position = (double?)null }
                     : _sleepIndex.HasValue ? new { at = (long?)null, index = (int?)(_sleepIndex.Value + 1), position = _sleepPosition } : null,
+                undo = Describe(TopOf(_undo)),
+                redo = Describe(TopOf(_redo)),
+                sleepRewind = Describe(SleepOffer()),
                 cursor,
                 timeline
             };
@@ -424,6 +435,16 @@ public sealed class Station : IDisposable
             {
                 pauseResume = cmd;
             }
+            else if (cmd.Name == "sleeprewind")
+            {
+                // Go back to where the sleep timer was set, and play.
+                if (SleepOffer() is { } place)
+                {
+                    last = new Command("seek", IndexOf(place.ItemId) + 1, place.Position);
+                    pauseResume = new Command("resume", null, null);
+                    ForgetSleepPlace();
+                }
+            }
             else
             {
                 last = cmd;
@@ -432,7 +453,8 @@ public sealed class Station : IDisposable
 
         // Pause for everyone = the station streams silence. Players keep "playing", so phones
         // (iPhones especially) don't put the page to sleep, and Resume needs no tap on any device.
-        if (!_paused && pauseResume is null && SleepDue(now))
+        var slept = !_paused && pauseResume is null && SleepDue(now);
+        if (slept)
         {
             _logger.LogInformation("LAN Radio station {Station}: sleep timer reached", _config.Id);
             pauseResume = new Command("pause", null, null);
@@ -441,6 +463,16 @@ public sealed class Station : IDisposable
         if (pauseResume?.Name == "pause" && !_paused)
         {
             ClearSleep();
+            if (slept)
+            {
+                _sleepStopped = _sleepPlace is not null;
+                _sleepOfferEnds = null;
+            }
+            else
+            {
+                ForgetSleepPlace();
+            }
+
             if (Heard() is { } h)
             {
                 _index = h.Segment.QueueIndex;
@@ -470,6 +502,8 @@ public sealed class Station : IDisposable
             _finished = false;
             _state = _idle ? "Idle" : "Starting";
         }
+
+        ExpireSleepOffer(now);
 
         var active = !_config.PauseWhenNoListeners || _listeners.Count > 0;
         if (!active)
@@ -594,6 +628,11 @@ public sealed class Station : IDisposable
         var heardIndex = heard?.Segment.QueueIndex ?? _index;
         var heardOffset = heard?.Offset ?? _startOffset;
 
+        if (cmd.Name is not ("undo" or "redo"))
+        {
+            RememberForUndo();
+        }
+
         switch (cmd.Name)
         {
             case "seek":
@@ -610,6 +649,12 @@ public sealed class Station : IDisposable
                 break;
             case "forward":
                 Jump(heardIndex, heardOffset + 30);
+                break;
+            case "undo":
+                StepHistory(_undo, _redo);
+                break;
+            case "redo":
+                StepHistory(_redo, _undo);
                 break;
             case "restart":
                 _queue.Clear();
@@ -1182,7 +1227,13 @@ public sealed class Station : IDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
-            var json = JsonSerializer.Serialize(new SavedPosition { ItemId = itemId, Offset = offset });
+            var json = JsonSerializer.Serialize(new SavedPosition
+            {
+                ItemId = itemId,
+                Offset = offset,
+                SleepItemId = _sleepStopped ? _sleepPlace?.ItemId : null,
+                SleepOffset = _sleepStopped ? _sleepPlace?.Position ?? 0 : 0
+            });
             File.WriteAllText(_statePath, json);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1202,6 +1253,11 @@ public sealed class Station : IDisposable
                 {
                     _resumeItemId = saved.ItemId;
                     _startOffset = saved.Offset;
+                    if (saved.SleepItemId is { } sleepItem)
+                    {
+                        _sleepPlace = new Place(sleepItem, saved.SleepOffset);
+                        _sleepStopped = true;
+                    }
                 }
             }
         }
@@ -1330,6 +1386,10 @@ public sealed class Station : IDisposable
         public Guid ItemId { get; set; }
 
         public double Offset { get; set; }
+
+        public Guid? SleepItemId { get; set; }
+
+        public double SleepOffset { get; set; }
     }
 }
 

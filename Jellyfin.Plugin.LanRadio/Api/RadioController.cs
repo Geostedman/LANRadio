@@ -286,7 +286,7 @@ public class RadioController : ControllerBase
             return NotFound();
         }
 
-        if (command is not ("next" or "prev" or "back" or "forward" or "restart" or "seek" or "pause" or "resume"))
+        if (command is not ("next" or "prev" or "back" or "forward" or "restart" or "seek" or "pause" or "resume" or "undo" or "redo" or "sleeprewind"))
         {
             return BadRequest("Unknown command.");
         }
@@ -332,6 +332,67 @@ public class RadioController : ControllerBase
 
         station.SetSleep(minutes, index, position);
         return NoContent();
+    }
+
+    /// <summary>Lists the station's bookmarks.</summary>
+    /// <param name="id">Station id.</param>
+    /// <returns>JSON.</returns>
+    [HttpGet("{id}/bookmarks")]
+    public IActionResult Bookmarks([FromRoute] string id)
+    {
+        if (ControlCheck(id, out var station) is { } denied)
+        {
+            return denied;
+        }
+
+        NoCache();
+        return Json(station!.GetBookmarks());
+    }
+
+    /// <summary>Bookmarks the place being heard now.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="name">Name.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("{id}/bookmarks")]
+    public IActionResult AddBookmark([FromRoute] string id, [FromQuery] string? name)
+    {
+        if (ControlCheck(id, out var station) is { } denied)
+        {
+            return denied;
+        }
+
+        return station!.AddBookmark(BookmarkName(name)) ? NoContent() : Conflict("Couldn't add the bookmark.");
+    }
+
+    /// <summary>Renames a bookmark.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="bookmark">Bookmark id.</param>
+    /// <param name="name">New name.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("{id}/bookmarks/{bookmark}")]
+    public IActionResult RenameBookmark([FromRoute] string id, [FromRoute] string bookmark, [FromQuery] string? name)
+    {
+        if (ControlCheck(id, out var station) is { } denied)
+        {
+            return denied;
+        }
+
+        return station!.ChangeBookmark(bookmark, BookmarkName(name)) ? NoContent() : NotFound("Couldn't rename that bookmark.");
+    }
+
+    /// <summary>Removes a bookmark.</summary>
+    /// <param name="id">Station id.</param>
+    /// <param name="bookmark">Bookmark id.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("{id}/bookmarks/{bookmark}")]
+    public IActionResult DeleteBookmark([FromRoute] string id, [FromRoute] string bookmark)
+    {
+        if (ControlCheck(id, out var station) is { } denied)
+        {
+            return denied;
+        }
+
+        return station!.ChangeBookmark(bookmark, null) ? NoContent() : NotFound("Couldn't remove that bookmark.");
     }
 
     /// <summary>Lists Chromecasts / Google speakers on the network.</summary>
@@ -424,6 +485,29 @@ public class RadioController : ControllerBase
         if (!StationManager.Configuration.AllowCasting)
         {
             return StatusCode(StatusCodes.Status403Forbidden, "Casting is turned off in the LAN Radio settings.");
+        }
+
+        station = _manager.Get(id);
+        return station is null ? NotFound() : null;
+    }
+
+    private static string BookmarkName(string? name)
+    {
+        name = name?.Trim() ?? string.Empty;
+        return name.Length == 0 ? "Bookmark" : name[..Math.Min(name.Length, 100)];
+    }
+
+    private IActionResult? ControlCheck(string id, out Station? station)
+    {
+        station = null;
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        if (!StationManager.Configuration.AllowListenerControls)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, "Listener controls are disabled.");
         }
 
         station = _manager.Get(id);
