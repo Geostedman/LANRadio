@@ -6,8 +6,16 @@
     "overview": "Shared LAN radio / TV stations from your playlists, albums, audiobooks and videos.",
     "owner": "Geostedman",
     "category": "General",
-    "imageUrl": "",
+    "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
+      {
+        "version": "1.11.1.0",
+        "changelog": "New plugin picture.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.11.1.0.zip",
+        "checksum": "a06812e6e36bf82eca9864c626115c27",
+        "timestamp": "2026-12-18T04:55:38Z"
+      },
       {
         "version": "1.11.0.0",
         "changelog": "Go back to where the sleep timer was set, undo jumps, and bookmarks. Fixes repeated skipping on devices that are slow to seek (iPad): they now catch up by playing slightly faster.",

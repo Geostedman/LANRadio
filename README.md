@@ -1,5 +1,7 @@
 # LAN Radio — a Jellyfin plugin
 
+<img src="assets/lanradio.png" alt="LAN Radio: a smiling orange radio" width="480">
+
 Turn an audiobook, album, playlist, folder, series or single item in your Jellyfin library into a
 **live station**. Everyone on your home network opens a web page, taps **Tune in**, and hears (or
 watches) the same thing at the same moment — like a radio station, but for your own media.

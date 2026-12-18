@@ -33,10 +33,12 @@ if ($Local) {
         $RepoUrl = "http://${ip}:$Port"
     }
     $baseUrl = $RepoUrl
+    $imageUrl = "$baseUrl/lanradio.png"
 } else {
     $outDir = Join-Path $root "dist"
     $manifestPath = Join-Path $root "manifest.json"
     $baseUrl = "https://raw.githubusercontent.com/$GitHubRepo/$Branch/dist"
+    $imageUrl = "https://raw.githubusercontent.com/$GitHubRepo/$Branch/assets/lanradio.png"
 }
 
 $dotnet = if (Test-Path "$env:USERPROFILE\.dotnet\dotnet.exe") { "$env:USERPROFILE\.dotnet\dotnet.exe" } else { "dotnet" }
@@ -48,16 +50,21 @@ Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $stage | Out-Null
 Copy-Item (Join-Path $proj "bin\Release\net10.0\Jellyfin.Plugin.LanRadio.dll") $stage
 
+# Tile picture: in the package for the installed plugin, and by URL for the catalog.
+$image = "lanradio.png"
+Copy-Item (Join-Path $root "assets\$image") $stage
+
 $timestamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 if (-not $Changelog) { $Changelog = "Version $Version" }
 $meta = [ordered]@{
     category = "General"; changelog = $Changelog; description = $description; guid = $guid
     name = "LAN Radio"; overview = $overview; owner = $owner; targetAbi = $TargetAbi
-    timestamp = $timestamp; version = $Version; status = "Active"; autoUpdate = $true; imagePath = ""; assemblies = @()
+    timestamp = $timestamp; version = $Version; status = "Active"; autoUpdate = $true; imagePath = $image; assemblies = @()
 }
 $meta | ConvertTo-Json | Set-Content (Join-Path $stage "meta.json") -Encoding utf8
 
 New-Item -ItemType Directory $outDir -Force | Out-Null
+if ($Local) { Copy-Item (Join-Path $root "assets\$image") $outDir }
 $zipName = "lanradio_$Version.zip"
 $zip = Join-Path $outDir $zipName
 Remove-Item $zip -ErrorAction SilentlyContinue
@@ -79,7 +86,7 @@ if (-not $Local -and (Test-Path $manifestPath)) {
 $manifest = @(
     [ordered]@{
         guid = $guid; name = "LAN Radio"; description = $description; overview = $overview
-        owner = $owner; category = "General"; imageUrl = ""
+        owner = $owner; category = "General"; imageUrl = $imageUrl
         versions = $versions
     }
 )
