@@ -54,8 +54,9 @@ Updates show up in Jellyfin's catalog like any other plugin.
 
 Open a station (or the station list) on your phone, then:
 
-- **iPhone / iPad:** **Share → Add to Home Screen**. It opens full screen, like an app.
-- **Android:** browser menu **⋮ → Add to Home screen**. Over plain `http://` Android makes a shortcut
+- **iPhone / iPad:** use **Safari**: **Share → Add to Home Screen**. It opens full screen, like an app.
+  Some other browsers, such as Brave, don't offer this.
+- **Android:** browser menu **⋮ → Add to Home screen** (not available in private tabs). Over plain `http://` Android makes a shortcut
   that opens in the browser; opening full screen needs Jellyfin served over HTTPS.
 
 ## Using it
