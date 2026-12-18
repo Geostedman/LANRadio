@@ -22,6 +22,8 @@ house, or a "TV channel" of your videos.
 - **Chromecast.** Send a station to a Chromecast, Google TV or Nest speaker from any phone's
   player. Jellyfin finds the devices and drives them itself, so it works in any browser, no HTTPS
   needed. A Chromecast plays the live stream but isn't sample-synced with the phones.
+- **AirPlay.** Send a station from an iPhone, iPad or Mac (Safari) to an Apple TV or AirPlay speaker.
+  Like Chromecast, it isn't sample-synced with the phones.
 - **See where you are from the dashboard.** The LAN Radio settings page shows each station's
   live status, position, chapter and listener count.
 - **Remembers where it left off.** With nobody listening, the station stops and later continues from
@@ -54,6 +56,7 @@ Updates show up in Jellyfin's catalog like any other plugin.
 | **Big round button** | **Pause for everyone / Resume for everyone.** A yellow banner shows on every device while paused. |
 | Slider, −30 / +30, −5m / +5m, ⏮ ⏭ | Moves the station for everyone. |
 | **📺 Cast** | Lists the Chromecasts and Google speakers on your network. Tap one to play the station on it, tap again to stop. The TV keeps playing after your phone leaves. |
+| **AirPlay** | On Apple devices, once tuned in: opens Apple's picker. To stop, tap it again and pick the iPhone. |
 | **🌙 Sleep timer** | Pauses the station for everyone after a set time or at the end of the chapter. Can be turned off in the plugin settings. |
 | **Chapters** | Pick a chapter (or a part, for playlists and folders). |
 | Tap the time | Type a time to jump to, like `14:05:00` or `2h 30m`. |

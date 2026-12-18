@@ -149,6 +149,7 @@
 
   <div class="sleepRow" id="extraRow">
     <button class="sm sleepBtn" id="castBtn" title="Cast to a TV or speaker" hidden><svg viewBox="0 0 24 24"><path d="M1 18v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10zm20-7H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg><span id="castLabel">Cast</span></button>
+    <button class="sm sleepBtn" id="airBtn" title="AirPlay to an Apple TV or speaker" hidden><svg viewBox="0 0 24 24"><path d="M6 22h12l-6-6zM21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v-2H3V5h18v12h-4v2h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg><span id="airLabel">AirPlay</span></button>
     <button class="sm sleepBtn" id="sleepBtn" title="Sleep timer" hidden><svg viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20 10 10 0 0 0 8.9-5.4A8 8 0 0 1 12.3 2z"/></svg><span id="sleepLabel">Sleep timer</span></button>
   </div>
 
@@ -298,6 +299,7 @@
 
   function syncTick() {
     if (!listening || !media || starting || reloading || waitTimer || media.paused || media.seeking || media.readyState < 3) return;
+    if (airplay) { showSync(null, onAirPlay() ? 'Playing over AirPlay (not synced to the station clock)' : ''); return; }
     if (mode === 'none') { showSync(null, 'Playing (this browser cannot sync to the station clock)'); return; }
     const want = desiredTime();
     if (want == null) {
@@ -427,6 +429,7 @@
     media.preservesPitch = true;
     resetSync();
     attachAt = Date.now();
+    if (airplay) { attachAirPlay(); return; }
     const q = new URLSearchParams(location.search).get('player');
     if (q) localStorage.setItem('lanradio-player', q);
     const pref = q || localStorage.getItem('lanradio-player') || 'auto';
@@ -449,6 +452,61 @@
     }
     if (canNative) { mode = 'native'; media.src = liveUrl(); return; }
     throw new Error('This browser cannot play HLS streams.');
+  }
+
+  // ---------- AirPlay (Safari and every iPhone/iPad browser) ----------
+  // AirPlay can't carry the hls.js player (ManagedMediaSource), only a plain URL that the Apple TV
+  // fetches itself. So switch this device to the built-in player, show Apple's picker, and go back
+  // to the precise player once AirPlay ends or nothing was picked.
+  const canAirPlay = typeof HTMLMediaElement.prototype.webkitShowPlaybackTargetPicker === 'function';
+  const AIRPLAY_PICK_MS = 45000, AIRPLAY_GONE_MS = 4000;
+  let airplay = false, airplayTimer = null;
+  const onAirPlay = () => airplay && !!media && !!media.webkitCurrentPlaybackTargetIsWireless;
+
+  function attachAirPlay() {
+    mode = 'native';
+    media.disableRemotePlayback = false;
+    media.src = liveUrl();
+  }
+  // Must stay synchronous: Apple only opens the picker during the tap itself.
+  function showAirPlay() {
+    if (!listening || !media || starting) return;
+    if (!airplay) {
+      airplay = true;
+      if (hls) { hls.destroy(); hls = null; }
+      resetSync();
+      media.playbackRate = 1;
+      attachAirPlay();
+      wantPlay = true;
+      media.play().catch(() => { });
+    }
+    media.webkitShowPlaybackTargetPicker();
+    checkAirPlayLater(AIRPLAY_PICK_MS);
+    updateButtons();
+  }
+  function checkAirPlayLater(ms) {
+    clearTimeout(airplayTimer);
+    airplayTimer = setTimeout(() => {
+      if (!airplay || onAirPlay()) return;
+      airplay = false;
+      updateButtons();
+      if (listening) reloadPlayer();
+    }, ms);
+  }
+  function updateAirPlay() {
+    $('airBtn').hidden = !canAirPlay || !listening || starting;
+    $('airBtn').classList.toggle('casting', onAirPlay());
+    $('airLabel').textContent = onAirPlay() ? 'On AirPlay' : 'AirPlay';
+  }
+  if (canAirPlay) {
+    for (const el of [$('audio'), $('video')]) {
+      el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+        if (el !== media || !airplay) return;
+        // It can drop for a moment while the stream reloads after a seek, so wait before giving up.
+        if (onAirPlay()) clearTimeout(airplayTimer); else checkAirPlayLater(AIRPLAY_GONE_MS);
+        updateButtons();
+      });
+    }
   }
 
   // ---------- rendering ----------
@@ -779,6 +837,7 @@
 
   function updateButtons() {
     updateSleep();
+    updateAirPlay();
     const s = st && st.station, ctl = st && st.allowControls;
     const paused = stationPaused();
     const localStalled = listening && media && media.paused && !starting && !reloading && !waitTimer && s && (s.state === 'Playing' || s.state === 'Paused');
@@ -847,6 +906,7 @@
   function stop() {
     listening = false; wantPlay = false; needTap = false; resetSync(); nativeBroken = false;
     $('sync').textContent = '';
+    airplay = false; clearTimeout(airplayTimer);
     if (hls) { hls.destroy(); hls = null; }
     if (media) { media.pause(); media.removeAttribute('src'); media.load(); }
     setStatus('');
@@ -893,6 +953,7 @@
   $('sheetClose').onclick = () => setList(false);
   $('sheetBack').onclick = () => { setList(false); openSleep(false); openCast(false); };
   $('castBtn').onclick = () => openCast(true);
+  $('airBtn').onclick = showAirPlay;
   $('castClose').onclick = () => openCast(false);
   $('castRows').addEventListener('click', ev => {
     if (ev.target.closest('[data-cast-refresh]')) { loadCastDevices(true); return; }

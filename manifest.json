@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.9.0.0",
+        "changelog": "AirPlay: send a station from an iPhone, iPad or Mac (Safari) to an Apple TV or AirPlay speaker.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.9.0.0.zip",
+        "checksum": "7c3148009c22add52506b17521687d49",
+        "timestamp": "2026-12-18T01:08:38Z"
+      },
+      {
         "version": "1.8.1.0",
         "changelog": "The player shows the book and your place while the station is off air, and the idle wording matches the Start / Tune in buttons.",
         "targetAbi": "12.4.0.0",
