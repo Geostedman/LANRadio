@@ -46,6 +46,14 @@ Requires **Jellyfin 12.x**.
 
 Updates show up in Jellyfin's catalog like any other plugin.
 
+### Add it to your home screen
+
+Open a station (or the station list) on your phone, then:
+
+- **iPhone / iPad:** **Share → Add to Home Screen**. It opens full screen, like an app.
+- **Android:** browser menu **⋮ → Add to Home screen**. Over plain `http://` Android makes a shortcut
+  that opens in the browser; opening full screen needs Jellyfin served over HTTPS.
+
 ## Using it
 
 | Control | What it does |

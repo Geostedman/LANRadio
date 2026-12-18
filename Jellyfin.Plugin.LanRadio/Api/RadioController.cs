@@ -86,7 +86,8 @@ public class RadioController : ControllerBase
             return Forbid403();
         }
 
-        if (_manager.Get(id) is null)
+        var station = _manager.Get(id);
+        if (station is null)
         {
             return NotFound("No such station.");
         }
@@ -96,7 +97,48 @@ public class RadioController : ControllerBase
             return Redirect(Request.PathBase + Request.Path + "/");
         }
 
-        return Page("player.html");
+        return Page("player.html", station.Config.Name);
+    }
+
+    /// <summary>Home screen app description for the station list.</summary>
+    /// <returns>Web app manifest.</returns>
+    [HttpGet("app.webmanifest")]
+    public IActionResult ListManifest() => Allowed() ? WebManifest("LAN Radio", "./", string.Empty) : Forbid403();
+
+    /// <summary>Home screen app description for a station.</summary>
+    /// <param name="id">Station id.</param>
+    /// <returns>Web app manifest.</returns>
+    [HttpGet("{id}/app.webmanifest")]
+    public IActionResult StationManifest([FromRoute] string id)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        var station = _manager.Get(id);
+        return station is null ? NotFound() : WebManifest(station.Config.Name, "../", "../");
+    }
+
+    /// <summary>App icon.</summary>
+    /// <param name="size">Pixel size: 180, 192 or 512.</param>
+    /// <returns>PNG.</returns>
+    [HttpGet("icon-{size:int}.png")]
+    public IActionResult Icon([FromRoute] int size)
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"{typeof(Plugin).Namespace}.Web.icon-{size}.png");
+        if (stream is null)
+        {
+            return NotFound();
+        }
+
+        Response.Headers.CacheControl = "public, max-age=86400";
+        return File(stream, "image/png");
     }
 
     /// <summary>Live HLS playlist.</summary>
@@ -419,7 +461,7 @@ public class RadioController : ControllerBase
 
     private ContentResult Json(object value) => Content(JsonSerializer.Serialize(value, JsonOptions), "application/json");
 
-    private IActionResult Page(string name)
+    private IActionResult Page(string name, string? appName = null)
     {
         var asm = Assembly.GetExecutingAssembly();
         using var stream = asm.GetManifestResourceStream(typeof(Plugin).Namespace + ".Web." + name);
@@ -430,6 +472,39 @@ public class RadioController : ControllerBase
 
         using var reader = new StreamReader(stream);
         NoCache();
-        return Content(reader.ReadToEnd(), "text/html; charset=utf-8");
+        var html = reader.ReadToEnd();
+        if (!string.IsNullOrWhiteSpace(appName))
+        {
+            // The name suggested when adding the page to a home screen.
+            const string Tag = "<meta name=\"apple-mobile-web-app-title\" content=\"";
+            html = html.Replace(Tag + "LAN Radio\"", Tag + WebUtility.HtmlEncode(appName) + "\"", StringComparison.Ordinal);
+        }
+
+        return Content(html, "text/html; charset=utf-8");
+    }
+
+    // Scope covers all stations so switching between them stays inside the app.
+    private IActionResult WebManifest(string name, string scope, string iconBase)
+    {
+        NoCache();
+        var json = JsonSerializer.Serialize(
+            new
+            {
+                name,
+                short_name = name,
+                start_url = "./",
+                scope,
+                display = "standalone",
+                background_color = "#101418",
+                theme_color = "#101418",
+                icons = new[]
+                {
+                    new { src = iconBase + "icon-192.png", sizes = "192x192", type = "image/png", purpose = "any" },
+                    new { src = iconBase + "icon-512.png", sizes = "512x512", type = "image/png", purpose = "any" },
+                    new { src = iconBase + "icon-512.png", sizes = "512x512", type = "image/png", purpose = "maskable" }
+                }
+            },
+            JsonOptions);
+        return Content(json, "application/manifest+json; charset=utf-8");
     }
 }

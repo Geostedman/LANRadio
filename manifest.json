@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.10.0.0",
+        "changelog": "Home screen icon: add a station to your phone's home screen with its own icon and name. Opens full screen on iPhone and iPad.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.10.0.0.zip",
+        "checksum": "90dd05b5b7cecad72e9e0ca9778e21d9",
+        "timestamp": "2026-12-18T01:13:45Z"
+      },
+      {
         "version": "1.9.0.0",
         "changelog": "AirPlay: send a station from an iPhone, iPad or Mac (Safari) to an Apple TV or AirPlay speaker.",
         "targetAbi": "12.4.0.0",
