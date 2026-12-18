@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.11.2.0",
+        "changelog": "The home screen icon now matches the plugin picture.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.11.2.0.zip",
+        "checksum": "9749ba8e62202ee73cd566ecaecd4f6a",
+        "timestamp": "2026-12-18T04:58:05Z"
+      },
+      {
         "version": "1.11.1.0",
         "changelog": "New plugin picture.",
         "targetAbi": "12.4.0.0",
