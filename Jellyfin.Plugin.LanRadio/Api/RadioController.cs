@@ -277,7 +277,14 @@ public class RadioController : ControllerBase
         }
 
         Response.Headers.CacheControl = "public, max-age=300";
-        return Json(_manager.Chapters.Get(entry).Select(c => new { name = c.Name, start = Math.Round(c.Start, 2) }));
+
+        // Many video files name their chapters after the time they start at; a number says more.
+        return Json(_manager.Chapters.Get(entry).Select((c, i) => new
+        {
+            name = string.IsNullOrWhiteSpace(c.Name) || System.Text.RegularExpressions.Regex.IsMatch(c.Name, @"^\d{1,2}:\d{2}:\d{2}([.,:]\d+)?$")
+                ? "Chapter " + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : c.Name,
+            start = Math.Round(c.Start, 2)
+        }));
     }
 
     /// <summary>Station control: next, prev, back, forward, restart, seek.</summary>

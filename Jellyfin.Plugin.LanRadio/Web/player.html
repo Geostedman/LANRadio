@@ -34,6 +34,10 @@
   video { width:100%; height:100%; background:#000; display:none; }
   .art.video video { display:block; }
   .art.video .ph { display:none; }
+  .pipBtn { position:absolute; right:10px; top:10px; display:flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; border:0; border-radius:22px;
+    background:rgba(0,0,0,.7); color:#fff; font:600 14px system-ui, sans-serif; cursor:pointer; }
+  .pipBtn[hidden] { display:none; }
+  .pipBtn svg { width:20px; height:20px; fill:currentColor; }
   .np h1 { margin:0; font-size:21px; line-height:1.25; }
   .np p { margin:4px 0 0; color:var(--muted); font-size:14px; }
   .chapter { margin-top:6px; color:var(--accent); font-size:14px; font-weight:600; min-height:18px; }
@@ -141,6 +145,7 @@
   <div class="art" id="art">
     <span class="ph">📻</span>
     <video id="video" playsinline webkit-playsinline preload="none"></video>
+    <button class="pipBtn" id="pipBtn" title="Watch in a small window over other apps" hidden><svg viewBox="0 0 24 24"><path d="M19 11h-8v6h8zm4 8V5a2 2 0 0 0-2-2H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2zm-2 0H3V5h18z"/></svg><span id="pipLabel">Pop out</span></button>
   </div>
   <audio id="audio" preload="none"></audio>
 
@@ -179,7 +184,6 @@
     <button class="sm sleepBtn" id="markBtn" title="Bookmarks" hidden><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span>Bookmarks</span></button>
     <button class="sm sleepBtn" id="castBtn" title="Cast to a TV or speaker" hidden><svg viewBox="0 0 24 24"><path d="M1 18v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10zm20-7H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg><span id="castLabel">Cast</span></button>
     <button class="sm sleepBtn" id="airBtn" title="AirPlay to an Apple TV or speaker" hidden><svg viewBox="0 0 24 24"><path d="M6 22h12l-6-6zM21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v-2H3V5h18v12h-4v2h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg><span id="airLabel">AirPlay</span></button>
-    <button class="sm sleepBtn" id="pipBtn" title="Watch in a small window over other apps" hidden><svg viewBox="0 0 24 24"><path d="M19 11h-8v6h8zm4 8V5a2 2 0 0 0-2-2H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2zm-2 0H3V5h18z"/></svg><span id="pipLabel">Pop out</span></button>
     <button class="sm sleepBtn" id="sleepBtn" title="Sleep timer" hidden><svg viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20 10 10 0 0 0 8.9-5.4A8 8 0 0 1 12.3 2z"/></svg><span id="sleepLabel">Sleep timer</span></button>
   </div>
 
@@ -282,17 +286,23 @@
   // Media time this player should be at right now (may be before the first segment if the
   // new audio hasn't aired yet), or null if unknown. Sets firstStart for the hls.js path.
   let firstStart = 0;
+  function playlistTime(player, target) {
+    const lvl = player.levels && player.levels[player.currentLevel >= 0 ? player.currentLevel : 0];
+    const frags = lvl && lvl.details && lvl.details.fragments;
+    if (!frags || !frags.length || frags[0].programDateTime == null) return null;
+    const first = frags[0].start;
+    if (target < frags[0].programDateTime) return { first, want: first - (frags[0].programDateTime - target) / 1000 };
+    let f = frags[0];
+    for (const x of frags) if (x.programDateTime != null && x.programDateTime <= target) f = x;
+    return { first, want: f.start + Math.min(f.duration, (target - f.programDateTime) / 1000) };
+  }
   function desiredTime() {
     const target = serverNow();
     if (hls) {
-      const lvl = hls.levels && hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : 0];
-      const frags = lvl && lvl.details && lvl.details.fragments;
-      if (!frags || !frags.length || frags[0].programDateTime == null) return null;
-      firstStart = frags[0].start;
-      if (target < frags[0].programDateTime) return frags[0].start - (frags[0].programDateTime - target) / 1000;
-      let f = frags[0];
-      for (const x of frags) if (x.programDateTime != null && x.programDateTime <= target) f = x;
-      return f.start + Math.min(f.duration, (target - f.programDateTime) / 1000);
+      const t = playlistTime(hls, target);
+      if (!t) return null;
+      firstStart = t.first;
+      return t.want;
     }
     if (mode === 'native' && nativeSamples.length >= 3) {
       // The freshest sample is the largest (a player that hasn't reloaded the playlist yet
@@ -478,6 +488,7 @@
     hls.stopLoad();
     hls.trigger(Hls.Events.BUFFER_FLUSHING, { startOffset: t + 0.05, endOffset: Number.POSITIVE_INFINITY, type: null });
     hls.startLoad(t + 0.05);
+    startPicture();
   }
 
   // Prefer hls.js everywhere (including iPhone via ManagedMediaSource on iOS 17.1+): it exposes
@@ -499,7 +510,7 @@
     if (pref !== 'native' && window.Hls && Hls.isSupported()) {
       mode = 'mse';
       if (!window.MediaSource && window.ManagedMediaSource) media.disableRemotePlayback = true; // required for MMS on iPhone
-      hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 30, maxLiveSyncPlaybackRate: 1 });
+      hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 30, maxLiveSyncPlaybackRate: 1, ...(split ? { fLoader: soundLoader() } : {}) });
       hls.on(Hls.Events.ERROR, (_, d) => {
         if (!d.fatal || !hls) return;
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
@@ -507,11 +518,106 @@
       });
       hls.loadSource(liveUrl());
       hls.attachMedia(media);
+      startPicture();
       return;
     }
     if (canNative) { mode = 'native'; media.src = liveUrl(); return; }
     throw new Error('This browser cannot play HLS streams.');
   }
+
+  // ---------- video stations on Android: sound and picture apart ----------
+  // Android stops any web page video when the app or browser leaves the screen, but not audio. So the
+  // sound plays from an audio-only copy of the stream (the main player, which does all the syncing),
+  // and a muted video follows it whenever the page is visible.
+  const splitWanted = () => (/Android/i.test(navigator.userAgent) || new URLSearchParams(location.search).has('split'))
+    && localStorage.getItem('lanradio-player') !== 'native' && !!window.MediaSource;
+  let split = false, picture = null, pictureSeekAt = 0;
+
+  // Removes the video from an MPEG-TS segment: hides it in the program table and drops its packets.
+  function soundOnly(buffer) {
+    const a = new Uint8Array(buffer), out = new Uint8Array(a.length), videoPids = new Set();
+    let pmt = -1, n = 0;
+    for (let p = 0; p + 188 <= a.length; p += 188) {
+      if (a[p] !== 0x47) return buffer;                       // not what we expect: leave it alone
+      const pid = ((a[p + 1] & 0x1f) << 8) | a[p + 2];
+      if (videoPids.has(pid)) continue;
+      out.set(a.subarray(p, p + 188), n);
+      if ((pid === 0 || pid === pmt) && (a[p + 1] & 0x40)) {
+        let s = p + 4 + ((a[p + 3] & 0x20) ? a[p + 4] + 1 : 0);
+        s += a[s] + 1;                                        // start of the table
+        if (pid === 0) pmt = ((a[s + 10] & 0x1f) << 8) | a[s + 11];
+        else {
+          const end = s + 3 + (((a[s + 1] & 0x0f) << 8) | a[s + 2]) - 4;
+          for (let e = s + 12 + (((a[s + 10] & 0x0f) << 8) | a[s + 11]); e < end; e += 5 + (((a[e + 3] & 0x0f) << 8) | a[e + 4])) {
+            if (a[e] !== 0x1b && a[e] !== 0x24) continue;     // H.264, HEVC
+            videoPids.add(((a[e + 1] & 0x1f) << 8) | a[e + 2]);
+            out[n + e - p] = 0x05;                            // a type players ignore
+          }
+        }
+      }
+      n += 188;
+    }
+    return out.slice(0, n).buffer;
+  }
+  function soundLoader() {
+    return class extends Hls.DefaultConfig.loader {
+      load(context, config, callbacks) {
+        const done = callbacks.onSuccess;
+        super.load(context, config, { ...callbacks, onSuccess: (r, ...rest) => {
+          if (r.data instanceof ArrayBuffer) r.data = soundOnly(r.data);
+          done(r, ...rest);
+        } });
+      }
+    };
+  }
+  function stopPicture() {
+    if (!picture) return;
+    picture.destroy(); picture = null;
+    const v = $('video'); v.pause(); v.removeAttribute('src'); v.load();
+  }
+  function startPicture() {
+    if (picture) { picture.destroy(); picture = null; }
+    if (!split || !listening || (document.hidden && !inPip())) return;
+    const p = picture = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 30, maxLiveSyncPlaybackRate: 1 });
+    p.on(Hls.Events.ERROR, (_, d) => { if (d.fatal && p === picture) setTimeout(() => p === picture && startPicture(), 2000); });
+    $('video').muted = true;
+    pictureSeekAt = 0;
+    p.loadSource(liveUrl());
+    p.attachMedia($('video'));
+  }
+  // Each player starts its own clock, so line them up by where the same piece of sound sits in both.
+  function pictureGap() {
+    const list = p => { const l = p && p.levels && p.levels[Math.max(0, p.currentLevel)]; return (l && l.details && l.details.fragments) || []; };
+    const at = f => f.elementaryStreams && f.elementaryStreams.audio ? f.elementaryStreams.audio.startPTS : null;
+    const mine = list(hls);
+    for (const f of [...list(picture)].reverse()) {
+      const m = at(f) != null && mine.find(x => x.sn === f.sn);
+      if (m && at(m) != null) return at(f) - at(m);
+    }
+    return null;
+  }
+  window.lanRadioPicture = () => ({ gap: pictureGap(), off: picture ? $('video').currentTime - media.currentTime - pictureGap() : null });
+  function pictureTick() {
+    const v = $('video');
+    if (!picture || (document.hidden && !inPip())) return;
+    const t = playlistTime(picture, serverNow());
+    if (!t || v.readyState < 1) return;
+    const gap = pictureGap();
+    if (gap == null) return;
+    const want = media.currentTime + gap;                     // match the sound as this device really plays it
+    if (media.paused || want < t.first) { if (!v.paused) v.pause(); return; }
+    if (v.paused) v.play().catch(() => { });
+    if (v.seeking) return;
+    const off = v.currentTime - want, now = Date.now();
+    if (Math.abs(off) > 0.5) {
+      if (now - pictureSeekAt > 2500) { pictureSeekAt = now; v.currentTime = want + 0.15; v.playbackRate = 1; }
+    } else v.playbackRate = Math.abs(off) > 0.04 ? clamp(1 - off * 0.6, 0.8, 1.2) : 1;   // muted, so this can't be heard
+  }
+  setInterval(pictureTick, 250);
+  document.addEventListener('visibilitychange', () => {
+    if (!split || !listening) return;
+    if (document.hidden) { if (!inPip()) stopPicture(); } else startPicture();
+  });
 
   // ---------- picture-in-picture (video stations) ----------
   // Browsers and the Jellyfin iPhone app can float this page's own video. The Android app's web view
@@ -526,8 +632,7 @@
   }
   function updatePip() {
     $('pipBtn').hidden = !st || st.station.mode !== 'Video' || !listening || starting || !canPip();
-    $('pipBtn').classList.toggle('casting', inPip());
-    $('pipLabel').textContent = inPip() ? 'Back to page' : 'Pop out';
+    $('pipLabel').textContent = inPip() ? 'Back to page' : appPlayer() ? 'Pop out, then press Home' : 'Pop out';
   }
   async function popOut() {
     const v = $('video');
@@ -727,7 +832,7 @@
     render();
   }
 
-  const mediaInfo = (e, s, ch, ci) => ({ title: ci >= 0 ? ch[ci].name : e.title, artist: ci >= 0 ? e.title : (e.subtitle || s.name), album: s.name });
+  const mediaInfo = (e, s, ch, ci) => s.mode === 'Video' ? { title: e.title, artist: e.subtitle || s.name, album: s.name } : ({ title: ci >= 0 ? ch[ci].name : e.title, artist: ci >= 0 ? e.title : (e.subtitle || s.name), album: s.name });
   function updateMediaSession(e, s, ch, ci) {
     if (!('mediaSession' in navigator)) return;
     const key = e.itemId + s.name + ci;
@@ -1064,7 +1169,8 @@
       }
       if (!st || !st.station.ready) throw new Error(st && st.station.error ? st.station.error : 'The station did not start. Check the server log.');
 
-      media = st.station.mode === 'Video' ? $('video') : $('audio');
+      split = st.station.mode === 'Video' && splitWanted();
+      media = st.station.mode === 'Video' && !split ? $('video') : $('audio');
       lastJumpId = st.station.jumpId;
       starting = false;
       render();
@@ -1097,6 +1203,7 @@
     listening = false; wantPlay = false; needTap = false; resetSync(); nativeBroken = false;
     $('sync').textContent = '';
     airplay = false; clearTimeout(airplayTimer);
+    stopPicture();
     if (hls) { hls.destroy(); hls = null; }
     if (media) { media.pause(); media.removeAttribute('src'); media.load(); }
     setStatus('');

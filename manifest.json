@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.14.1.0",
+        "changelog": "Video stations keep their sound playing in the background on Android, Pop out sits on the video itself, and chapters named after a time show as Chapter 1, 2, 3.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.14.1.0.zip",
+        "checksum": "4848011af4997a381d04ed8317b263ee",
+        "timestamp": "2026-12-19T04:42:37Z"
+      },
+      {
         "version": "1.14.0.0",
         "changelog": "Media controls in the Jellyfin Android app's notification, pop out (picture-in-picture) for video stations, and the app's Back button no longer closes the app while a station is open.",
         "targetAbi": "12.4.0.0",
