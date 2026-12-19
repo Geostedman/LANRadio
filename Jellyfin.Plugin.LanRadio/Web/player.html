@@ -1137,13 +1137,13 @@
     const localStalled = listening && media && media.paused && !starting && !reloading && !waitTimer && s && (s.state === 'Playing' || s.state === 'Paused');
     stalled = !!localStalled;
     let icon = PAUSE, label = 'Pause for everyone', disabled = !ctl;
-    if (localStalled) { icon = PLAY; label = 'Resume on this device'; disabled = false; }
-    else if (paused) { icon = PLAY; label = 'Resume for everyone'; }
+    if (paused && ctl) { icon = PLAY; label = 'Resume for everyone'; }
+    else if (localStalled) { icon = PLAY; label = 'Resume on this device'; disabled = false; }
     else if (!s || s.state === 'Idle' || s.state === 'Error' || s.state === 'Finished') { icon = PLAY; label = listening ? 'Starting…' : 'Not playing yet'; disabled = true; }
     $('play').disabled = disabled || starting;
     $('play').innerHTML = `<svg viewBox="0 0 24 24">${icon}</svg>`;
     $('play').title = label;
-    $('play').dataset.action = localStalled ? 'local' : paused ? 'resume' : 'pause';
+    $('play').dataset.action = paused && ctl ? 'resume' : localStalled ? 'local' : paused ? 'resume' : 'pause';
     $('playLabel').textContent = ctl || localStalled ? label : (paused ? 'Paused for everyone' : '');
     $('banner').hidden = !paused;
     const live = s && (s.state === 'Playing' || s.state === 'Paused' || s.state === 'Starting');
@@ -1197,6 +1197,13 @@
     });
   }
 
+  // One press resumes the station and, if the phone had also stopped this device's player, that too.
+  // The player has to be started during the press itself: browsers refuse it once we have awaited.
+  function resumeAll() {
+    if (listening && media && media.paused && !waitTimer) playLocal();
+    stationControl('resume');
+  }
+
   function resetNativeHistory() { nativeHist = []; seekCheck = null; }
 
   function stop() {
@@ -1233,6 +1240,7 @@
   $('play').onclick = () => {
     const a = $('play').dataset.action;
     if (a === 'local') playLocal();
+    else if (a === 'resume') resumeAll();
     else stationControl(a);
   };
   $('back').onclick = () => relative(-30);
@@ -1261,7 +1269,7 @@
   $('undoBtn').onclick = () => stationControl('undo');
   $('redoBtn').onclick = () => stationControl('redo');
   $('sleepBack').onclick = () => stationControl('sleeprewind');
-  $('sleepContinue').onclick = () => stationControl('resume');
+  $('sleepContinue').onclick = resumeAll;
   $('markBtn').onclick = () => openMarks(true);
   $('markClose').onclick = () => openMarks(false);
   $('markRows').addEventListener('click', ev => {
@@ -1289,7 +1297,7 @@
   // The phone's media controls (lock screen, notification, headset buttons).
   const ok = () => st && st.allowControls;
   const actions = {
-    play: () => (!listening ? connect() : stationPaused() ? stationControl('resume') : playLocal()),
+    play: () => (!listening ? connect() : stationPaused() && ok() ? resumeAll() : playLocal()),
     pause: () => (ok() ? stationControl('pause') : leave()),
     stop: () => leave(),
     nexttrack: () => ok() && chapterNav(1),

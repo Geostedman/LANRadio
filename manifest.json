@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.14.2.0",
+        "changelog": "One press of Resume now resumes both the station and this device. Before, a phone that had stopped its own player needed a second press.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.14.2.0.zip",
+        "checksum": "1a02a106480d0c9d442ace8dd00fcd30",
+        "timestamp": "2026-12-19T05:58:11Z"
+      },
+      {
         "version": "1.14.1.0",
         "changelog": "Video stations keep their sound playing in the background on Android, Pop out sits on the video itself, and chapters named after a time show as Chapter 1, 2, 3.",
         "targetAbi": "12.4.0.0",
