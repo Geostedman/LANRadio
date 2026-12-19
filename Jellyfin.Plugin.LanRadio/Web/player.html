@@ -444,11 +444,16 @@
       const t0 = Date.now();
       const r = await fetch(`status?c=${encodeURIComponent(cid)}&listening=${listening || !!appVideo}`, { cache: 'no-store' });
       if (!r.ok) throw new Error(r.status === 403 ? 'This station is only available on the local network.' : 'Station unavailable (' + r.status + ')');
+      const before = st && st.station.state;
       st = await r.json();
+      const state = st.station.state;
+      if (state === 'Paused' || !listening) owed = 0;
+      else if (before === 'Paused' && (state === 'Playing' || state === 'Starting')) owed = 3;
       addClockSample(t0, Date.now(), st.station.serverTime);
       sampleNative();
       checkJump();
       followAppVideo();
+      resumeOwed();
       render();
       autoTune();
     } catch (e) { setStatus(e.message, true); }
@@ -471,7 +476,14 @@
     if (!media || reloading) return;
     reloading = true;
     try {
-      if (hls && mode === 'mse' && !media.paused) { softJump(); return; }
+      if (hls && mode === 'mse') {
+        // Stopped here only to wait for the new sound, or stopped by the phone: play again, except
+        // while the station is paused (that could cut off whatever else the phone is playing).
+        const start = wantPlay && media.paused && (!!waitTimer || !stationPaused());
+        softJump();
+        if (start) await media.play();
+        return;
+      }
       if (hls) { hls.destroy(); hls = null; }
       await attach();
       if (wantPlay) await media.play();
@@ -484,6 +496,7 @@
   // buffered audio and let hls.js fetch the new segments from the refreshed playlist.
   function softJump() {
     resetSync();
+    if (media.paused) catchUp();
     const t = media.currentTime;
     hls.stopLoad();
     hls.trigger(Hls.Events.BUFFER_FLUSHING, { startOffset: t + 0.05, endOffset: Number.POSITIVE_INFINITY, type: null });
@@ -835,6 +848,7 @@
   const mediaInfo = (e, s, ch, ci) => s.mode === 'Video' ? { title: e.title, artist: e.subtitle || s.name, album: s.name } : ({ title: ci >= 0 ? ch[ci].name : e.title, artist: ci >= 0 ? e.title : (e.subtitle || s.name), album: s.name });
   function updateMediaSession(e, s, ch, ci) {
     if (!('mediaSession' in navigator)) return;
+    navigator.mediaSession.playbackState = !listening ? 'none' : s.state === 'Paused' || stalled ? 'paused' : 'playing';
     const key = e.itemId + s.name + ci;
     if (key !== lastMetaKey) {
       lastMetaKey = key;
@@ -1190,6 +1204,7 @@
     wantPlay = true; resetNativeHistory();
     setStatus('');
     if (!hls && !media.getAttribute('src')) { reloadPlayer(); return; }
+    if (media.paused) catchUp();
     const p = media.play();
     if (p) p.then(() => { needTap = false; updateButtons(); }, e => {
       if (e.name === 'NotAllowedError') needTap = true; else setStatus(e.message, true);
@@ -1203,6 +1218,37 @@
     if (listening && media && media.paused && !waitTimer) playLocal();
     stationControl('resume');
   }
+
+  // This device's player was stopped for a while (a call, another app, earbuds unplugged): continue
+  // at the station's current moment, not with the old sound it still holds.
+  function catchUp() {
+    if (mode === 'mse') {
+      const want = desiredTime();
+      if (want == null) return;
+      const to = Math.max(want, firstStart);
+      if (Math.abs(media.currentTime - to) > 1) { resetSync(); media.currentTime = to; }
+    } else if (mode === 'native' && !airplay && stoppedAt && Date.now() - stoppedAt > 15000) {
+      resetSync(); attachAt = Date.now();
+      media.src = liveUrl();
+    }
+  }
+
+  // Someone resumed the station while this device's own player was stopped: start it again. A phone
+  // may refuse that (during a call, say), so try a few times, then once more when the page is opened.
+  let owed = 0, owedAt = 0, stoppedAt = 0;
+  function resumeOwed() {
+    if (!owed || !listening || !media || starting || reloading || waitTimer) return;
+    if (!media.paused) { if (Date.now() - owedAt > 2000) owed = 0; return; }
+    if (owed === 1 && document.hidden) return;                // the last try is for when they come back
+    owed--;
+    owedAt = Date.now(); wantPlay = true;
+    catchUp();
+    media.play().then(() => { needTap = false; updateButtons(); }, e => {
+      if (e.name === 'NotAllowedError' && !document.hidden) { needTap = true; updateButtons(); }
+    });
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && listening) poll(); });
+  for (const el of [$('audio'), $('video')]) el.addEventListener('pause', () => { if (el === media) stoppedAt = Date.now(); });
 
   function resetNativeHistory() { nativeHist = []; seekCheck = null; }
 
@@ -1296,9 +1342,26 @@
 
   // The phone's media controls (lock screen, notification, headset buttons).
   const ok = () => st && st.allowControls;
+  let pausedAt = 0;
   const actions = {
-    play: () => (!listening ? connect() : stationPaused() && ok() ? resumeAll() : playLocal()),
-    pause: () => (ok() ? stationControl('pause') : leave()),
+    play: async () => {
+      if (!listening) { leftByChoice = false; sessionStorage.removeItem('lanradio-left'); connect(); return; }
+      if (media && media.paused && !waitTimer) playLocal();   // must come before any waiting
+      await poll();
+      if (stationPaused() && ok()) stationControl('resume');
+    },
+    // A paused station still streams (near) silence, so many phones think it is playing and their
+    // earbuds' single button sends "pause" both times. The second one means "play". The Jellyfin
+    // app keeps track properly (exact), and there a pause can also mean the earbuds were unplugged.
+    pause: async d => {
+      const again = Date.now() - pausedAt < 800;              // some earbuds send it twice
+      if (again) return;
+      pausedAt = Date.now();
+      if (!ok()) { leave(); return; }
+      await poll();
+      if (!stationPaused()) stationControl('pause');
+      else if (!(d && d.exact)) resumeAll();
+    },
     stop: () => leave(),
     nexttrack: () => ok() && chapterNav(1),
     previoustrack: () => ok() && chapterNav(-1),

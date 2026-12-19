@@ -255,8 +255,8 @@
       nav.playbackManager = new Proxy(nav.playbackManager, {
         get(target, name) {
           const r = shown && radio();
-          if (r && COMMANDS[name]) return () => r.action(COMMANDS[name]);
-          if (r && name === 'playPause') return () => { const i = r.info(); r.action(i && i.paused ? 'play' : 'pause'); };
+          if (r && COMMANDS[name]) return () => r.action(COMMANDS[name], { exact: true });
+          if (r && name === 'playPause') return () => { const i = r.info(); r.action(i && i.paused ? 'play' : 'pause', { exact: true }); };
           if (r && name === 'seekMs') return ms => r.action('seekto', { seekTime: ms / 1000 });
           const value = target[name];
           return typeof value === 'function' ? value.bind(target) : value;

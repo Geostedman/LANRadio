@@ -835,6 +835,8 @@ public sealed partial class Station : IDisposable
 
     // While paused for everyone the station streams silence (in the station's own format), so
     // every player keeps "playing": phones don't suspend the page, and Resume reaches them all.
+    // It isn't complete silence but a 30 Hz tone at -60 dB, far too low and faint to hear: browsers
+    // freeze a background page after a few minutes when the sound it plays is truly silent.
     private IEnumerable<string> BuildSilenceArguments(int id, string csv)
     {
         var seg = _segmentSeconds.ToString(CultureInfo.InvariantCulture);
@@ -842,7 +844,7 @@ public sealed partial class Station : IDisposable
         {
             "-hide_banner", "-nostdin", "-loglevel", "error",
             "-readrate", ReadRate, "-readrate_initial_burst", (_segmentSeconds * (LeadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture),
-            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"
+            "-f", "lavfi", "-i", "aevalsrc=0.001*sin(2*PI*30*t)|0.001*sin(2*PI*30*t):s=48000"
         };
 
         var audio = new[] { "-c:a", "aac", "-b:a", _config.AudioBitrateKbps.ToString(CultureInfo.InvariantCulture) + "k", "-ac", "2", "-ar", "48000" };

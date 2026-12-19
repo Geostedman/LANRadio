@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.14.3.0",
+        "changelog": "Earbud and remote buttons pause and resume reliably, also when the same button does both. When someone resumes the station, devices whose own player had stopped (a call, another app, unplugged earbuds) start again too. Long pauses no longer let phones put the page to sleep.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.14.3.0.zip",
+        "checksum": "b45ecc4d6f515dc2f71edac34c1928d2",
+        "timestamp": "2026-12-19T06:05:42Z"
+      },
+      {
         "version": "1.14.2.0",
         "changelog": "One press of Resume now resumes both the station and this device. Before, a phone that had stopped its own player needed a second press.",
         "targetAbi": "12.4.0.0",
