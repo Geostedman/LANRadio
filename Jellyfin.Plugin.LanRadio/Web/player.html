@@ -1263,10 +1263,43 @@
     render();
   }
 
+  // Pausing and resuming take a few seconds to be heard, because every device switches at the same
+  // moment. So the device that pressed the button gets a short chime as soon as the server agrees:
+  // two rising notes for play, two falling ones for pause.
+  let chimes = null;
+  function readyChime() {                                     // browsers want this during the press itself
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      chimes = chimes || new Ctx();
+      if (chimes.state !== 'running') chimes.resume().catch(() => { });
+    } catch (_) { }
+  }
+  async function chime(playing) {
+    readyChime();
+    if (!chimes) return;
+    const asked = Date.now();
+    try { if (chimes.state !== 'running') await chimes.resume(); } catch (_) { return; }
+    if (Date.now() - asked > 1000) return;                    // too late to mean anything
+    (playing ? [523, 784] : [784, 523]).forEach((hz, i) => {
+      const at = chimes.currentTime + 0.02 + i * 0.11, tone = chimes.createOscillator(), vol = chimes.createGain();
+      tone.frequency.value = hz;
+      vol.gain.setValueAtTime(0, at);
+      vol.gain.linearRampToValueAtTime(0.16, at + 0.01);
+      vol.gain.exponentialRampToValueAtTime(0.001, at + 0.2);
+      tone.connect(vol).connect(chimes.destination);
+      tone.start(at); tone.stop(at + 0.22);
+    });
+  }
+  document.addEventListener('pointerdown', readyChime, true);
+
   async function stationControl(cmd) {
+    const toggles = cmd === 'pause' || cmd === 'resume';
+    if (toggles) readyChime();
     try {
       const r = await fetch(`control/${cmd}`, { method: 'POST' });
       if (!r.ok) throw new Error((await r.text()) || 'Failed (' + r.status + ')');
+      if (toggles) chime(cmd === 'resume');
     } catch (e) { setStatus(e.message, true); return; }
     for (let i = 0; i < 4; i++) { await sleep(400); await poll(); }
   }
@@ -1285,7 +1318,7 @@
   }
   $('play').onclick = () => {
     const a = $('play').dataset.action;
-    if (a === 'local') playLocal();
+    if (a === 'local') { playLocal(); chime(true); }
     else if (a === 'resume') resumeAll();
     else stationControl(a);
   };
@@ -1346,9 +1379,12 @@
   const actions = {
     play: async () => {
       if (!listening) { leftByChoice = false; sessionStorage.removeItem('lanradio-left'); connect(); return; }
-      if (media && media.paused && !waitTimer) playLocal();   // must come before any waiting
+      readyChime();
+      const stopped = media && media.paused && !waitTimer;
+      if (stopped) playLocal();                               // must come before any waiting
       await poll();
       if (stationPaused() && ok()) stationControl('resume');
+      else if (stopped) chime(true);
     },
     // A paused station still streams (near) silence, so many phones think it is playing and their
     // earbuds' single button sends "pause" both times. The second one means "play". The Jellyfin
@@ -1357,6 +1393,7 @@
       const again = Date.now() - pausedAt < 800;              // some earbuds send it twice
       if (again) return;
       pausedAt = Date.now();
+      readyChime();
       if (!ok()) { leave(); return; }
       await poll();
       if (!stationPaused()) stationControl('pause');

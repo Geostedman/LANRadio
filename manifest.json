@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.15.0.0",
+        "changelog": "A short chime confirms a play or pause press right away (rising for play, falling for pause), on the device that pressed it.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.15.0.0.zip",
+        "checksum": "e6cb5602435536494cd64478c797a042",
+        "timestamp": "2026-12-19T06:26:55Z"
+      },
+      {
         "version": "1.14.3.0",
         "changelog": "Earbud and remote buttons pause and resume reliably, also when the same button does both. When someone resumes the station, devices whose own player had stopped (a call, another app, unplugged earbuds) start again too. Long pauses no longer let phones put the page to sleep.",
         "targetAbi": "12.4.0.0",
