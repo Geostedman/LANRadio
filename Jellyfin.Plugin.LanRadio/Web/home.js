@@ -151,7 +151,7 @@
       `${button('browser', 'Open in browser', SVG('M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.590l-9.830 9.830 1.410 1.410L19 6.410V10h2V3h-7z'))}${button('close', 'Stop listening and close', CLOSE)}</div>`;
     frame = document.createElement('iframe');
     frame.title = 'LAN Radio';
-    frame.allow = 'autoplay; fullscreen';
+    frame.allow = 'autoplay; fullscreen; picture-in-picture';
     frame.addEventListener('load', onFrameLoad);
     panel.appendChild(frame);
     pill = document.createElement('div');
@@ -168,6 +168,9 @@
   function onFrameLoad() {
     const doc = frame && frame.contentDocument;
     if (!doc || !doc.body) return;
+    if (window.NativePlayer) frame.contentWindow.lanRadioApp = { video: appVideo };
+    // iPhone app: keep sounding with the screen locked (the app sets this for its own page only).
+    if (window.ExpoAppInfo && frame.contentWindow.navigator.audioSession) frame.contentWindow.navigator.audioSession.type = 'playback';
     // Links inside the panel replace the page, so the Back button always means "leave the panel".
     doc.addEventListener('click', ev => {
       const a = ev.target.closest && ev.target.closest('a[href]');
@@ -223,6 +226,71 @@
     ev.stopPropagation();
     show(a.classList.contains('lanradio-top') && panel ? undefined : a.href);
   }, true);
+
+  // ---------- Jellyfin Android app ----------
+  // Its web view has no Media Session API. The app shows its own notification instead, which the page
+  // fills in through NativeInterface. Its buttons call window.NavigationHelper.playbackManager, so
+  // while the radio has the notification those calls are passed to the station page.
+  const COMMANDS = { unpause: 'play', pause: 'pause', stop: 'stop', nextTrack: 'nexttrack', previousTrack: 'previoustrack', rewind: 'seekbackward', fastForward: 'seekforward' };
+  const radio = () => { try { return frame && frame.contentWindow.lanRadio; } catch (_) { return null; } };
+  let shown = null, theirs = false;                           // what our notification says; Jellyfin has its own up
+
+  const appVideo = {
+    play: (itemId, seconds) => window.NativePlayer.loadPlayer(
+      JSON.stringify({ ids: [itemId], startIndex: 0, startPositionTicks: Math.round(seconds * 1e7) }),
+      JSON.stringify({ maxStreamingBitrateLocal: 120000000, maxStreamingBitrateRemote: 20000000 })),
+    seek: seconds => window.NativePlayer.seekMs(Math.round(seconds * 1000)),
+    pause: () => window.NativePlayer.pausePlayer(),
+    resume: () => window.NativePlayer.resumePlayer(),
+    close: () => window.NativePlayer.destroyPlayer(),
+  };
+
+  function hookApp() {
+    const nav = window.NavigationHelper, shell = window.NativeShell;
+    if (nav && !nav.lanRadio && nav.playbackManager) {
+      nav.lanRadio = true;
+      // On the home page the app's Back button closes the app, so close the panel first.
+      const goBack = nav.goBack.bind(nav);
+      nav.goBack = () => isOpen() ? shrink() : goBack();
+      nav.playbackManager = new Proxy(nav.playbackManager, {
+        get(target, name) {
+          const r = shown && radio();
+          if (r && COMMANDS[name]) return () => r.action(COMMANDS[name]);
+          if (r && name === 'playPause') return () => { const i = r.info(); r.action(i && i.paused ? 'play' : 'pause'); };
+          if (r && name === 'seekMs') return ms => r.action('seekto', { seekTime: ms / 1000 });
+          const value = target[name];
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    }
+    if (shell && !shell.lanRadio && shell.updateMediaSession) {
+      shell.lanRadio = true;
+      // One notification for both: Jellyfin's own playback wins, and the radio takes it back after.
+      const update = shell.updateMediaSession.bind(shell), hide = shell.hideMediaSession.bind(shell);
+      shell.updateMediaSession = info => { theirs = true; shown = null; return update(info); };
+      shell.hideMediaSession = () => { theirs = false; if (!shown) return hide(); };
+    }
+  }
+  function updateApp() {
+    hookApp();
+    const r = radio(), i = !theirs && r ? r.info() : null;
+    if (!i) {
+      if (shown) { shown = null; window.NativeInterface.hideMediaSession(); }
+      return;
+    }
+    const position = Math.round(i.position * 1000), now = Date.now();
+    // The notification counts by itself, so only send changes and jumps.
+    const key = [i.key, i.title, i.paused, i.canSeek].join('|');
+    if (shown && shown.key === key && Math.abs(position - shown.position - (i.paused ? 0 : now - shown.at)) < 2000) return;
+    shown = { key, position, at: now };
+    window.NativeInterface.updateMediaSession(JSON.stringify({
+      action: 'timeupdate', isLocalPlayer: true, itemId: 'lanradio-' + i.key + i.title, title: i.title, artist: i.artist, album: i.album,
+      duration: Math.round(i.duration * 1000), position, imageUrl: i.image, canSeek: i.canSeek, isPaused: i.paused,
+    }));
+  }
+  if (window.NativeInterface && window.NativeInterface.updateMediaSession) {
+    setInterval(() => { try { updateApp(); } catch (e) { console.warn('[LAN Radio]', e); } }, 1000);
+  }
 
   // ---------- keeping up to date ----------
   function place() {

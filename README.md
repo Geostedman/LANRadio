@@ -31,6 +31,10 @@ house, or a "TV channel" of your videos.
 - **Now Playing in Jellyfin.** Stations appear under My Media on Jellyfin's home page and in its top
   bar, with live status and progress. They open inside Jellyfin, and keep playing while you browse. This works in browsers and in apps that use Jellyfin's web
   interface, not in native TV apps, and can be turned off in the plugin settings.
+- **Phone media controls.** The lock screen and notification controls work in browsers and in the
+  Jellyfin Android app.
+- **Pop out video.** Video stations can play in a small window over other apps. In the Jellyfin Android
+  app this uses the app's own video player: tap **Pop out**, then press Home.
 - **See where you are from the dashboard.** The LAN Radio settings page shows each station's
   live status, position, chapter and listener count.
 - **Remembers where it left off.** With nobody listening, the station stops and later continues from

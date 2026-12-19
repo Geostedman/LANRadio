@@ -179,6 +179,7 @@
     <button class="sm sleepBtn" id="markBtn" title="Bookmarks" hidden><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span>Bookmarks</span></button>
     <button class="sm sleepBtn" id="castBtn" title="Cast to a TV or speaker" hidden><svg viewBox="0 0 24 24"><path d="M1 18v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10zm20-7H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg><span id="castLabel">Cast</span></button>
     <button class="sm sleepBtn" id="airBtn" title="AirPlay to an Apple TV or speaker" hidden><svg viewBox="0 0 24 24"><path d="M6 22h12l-6-6zM21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v-2H3V5h18v12h-4v2h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></svg><span id="airLabel">AirPlay</span></button>
+    <button class="sm sleepBtn" id="pipBtn" title="Watch in a small window over other apps" hidden><svg viewBox="0 0 24 24"><path d="M19 11h-8v6h8zm4 8V5a2 2 0 0 0-2-2H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2zm-2 0H3V5h18z"/></svg><span id="pipLabel">Pop out</span></button>
     <button class="sm sleepBtn" id="sleepBtn" title="Sleep timer" hidden><svg viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20 10 10 0 0 0 8.9-5.4A8 8 0 0 1 12.3 2z"/></svg><span id="sleepLabel">Sleep timer</span></button>
   </div>
 
@@ -431,12 +432,13 @@
   async function poll() {
     try {
       const t0 = Date.now();
-      const r = await fetch(`status?c=${encodeURIComponent(cid)}&listening=${listening}`, { cache: 'no-store' });
+      const r = await fetch(`status?c=${encodeURIComponent(cid)}&listening=${listening || !!appVideo}`, { cache: 'no-store' });
       if (!r.ok) throw new Error(r.status === 403 ? 'This station is only available on the local network.' : 'Station unavailable (' + r.status + ')');
       st = await r.json();
       addClockSample(t0, Date.now(), st.station.serverTime);
       sampleNative();
       checkJump();
+      followAppVideo();
       render();
       autoTune();
     } catch (e) { setStatus(e.message, true); }
@@ -510,6 +512,64 @@
     if (canNative) { mode = 'native'; media.src = liveUrl(); return; }
     throw new Error('This browser cannot play HLS streams.');
   }
+
+  // ---------- picture-in-picture (video stations) ----------
+  // Browsers and the Jellyfin iPhone app can float this page's own video. The Android app's web view
+  // can't, but the app has its own video player that does (press Home while it plays). There, hand
+  // the video over at the station's position and keep that player following the station.
+  let appVideo = null;                                        // { itemId, jumpId, paused, at } while the app's player has it
+  const appPlayer = () => window.lanRadioApp && window.lanRadioApp.video;
+  const inPip = () => document.pictureInPictureElement === $('video') || $('video').webkitPresentationMode === 'picture-in-picture';
+  function canPip() {
+    const v = $('video');
+    return !!appPlayer() || (v.webkitSupportsPresentationMode ? v.webkitSupportsPresentationMode('picture-in-picture') : !!document.pictureInPictureEnabled);
+  }
+  function updatePip() {
+    $('pipBtn').hidden = !st || st.station.mode !== 'Video' || !listening || starting || !canPip();
+    $('pipBtn').classList.toggle('casting', inPip());
+    $('pipLabel').textContent = inPip() ? 'Back to page' : 'Pop out';
+  }
+  async function popOut() {
+    const v = $('video');
+    try {
+      if (appPlayer()) startAppVideo();
+      else if (v.webkitSupportsPresentationMode) v.webkitSetPresentationMode(inPip() ? 'inline' : 'picture-in-picture');
+      else if (inPip()) await document.exitPictureInPicture();
+      else await v.requestPictureInPicture();
+    } catch (e) { setStatus('Could not pop out the video: ' + e.message, true); }
+  }
+  function startAppVideo() {
+    const e = heard(); if (!e) return;
+    const paused = stationPaused();
+    stop();
+    appVideo = { itemId: e.itemId, jumpId: st.station.jumpId, paused, at: Date.now() };
+    appPlayer().play(e.itemId, e.pos + (paused ? 0 : 1));     // about a second passes before it shows
+    if (paused) setTimeout(() => appVideo && appVideo.paused && appPlayer().pause(), 2500);
+    render();
+  }
+  function followAppVideo() {
+    if (!appVideo) return;
+    const s = st.station, e = heard();
+    if (!e || s.state === 'Idle' || s.state === 'Finished' || s.state === 'Error') { appVideo = null; appPlayer().close(); return; }
+    const paused = stationPaused();
+    if (paused !== appVideo.paused) { appVideo.paused = paused; if (paused) appPlayer().pause(); else appPlayer().resume(); }
+    if (e.pendingSeek) return;
+    if (e.itemId !== appVideo.itemId) {
+      appVideo.itemId = e.itemId; appVideo.jumpId = s.jumpId;
+      appPlayer().close();
+      setTimeout(() => { const now = heard(); if (appVideo && now) appPlayer().play(now.itemId, now.pos + 1); }, 800);
+    } else if (s.jumpId !== appVideo.jumpId && (paused || (s.headSn != null && s.headSn >= s.jumpSn))) {
+      appVideo.jumpId = s.jumpId;
+      appPlayer().seek(e.pos);
+    }
+  }
+  // The app's player covers this page, so a touch here means it has been closed: play here again.
+  document.addEventListener('pointerdown', () => {
+    if (!appVideo || Date.now() - appVideo.at < 2000) return;
+    appVideo = null;
+    connect();
+  }, true);
+  for (const n of ['enterpictureinpicture', 'leavepictureinpicture', 'webkitpresentationmodechanged']) $('video').addEventListener(n, () => updatePip());
 
   // ---------- AirPlay (Safari and every iPhone/iPad browser) ----------
   // AirPlay can't carry the hls.js player (ManagedMediaSource), only a plain URL that the Apple TV
@@ -667,13 +727,14 @@
     render();
   }
 
+  const mediaInfo = (e, s, ch, ci) => ({ title: ci >= 0 ? ch[ci].name : e.title, artist: ci >= 0 ? e.title : (e.subtitle || s.name), album: s.name });
   function updateMediaSession(e, s, ch, ci) {
     if (!('mediaSession' in navigator)) return;
     const key = e.itemId + s.name + ci;
     if (key !== lastMetaKey) {
       lastMetaKey = key;
       const art = e.imageItemId ? [{ src: new URL(img(e.imageItemId), location.href).href, sizes: '640x640' }] : [];
-      navigator.mediaSession.metadata = new MediaMetadata({ title: ci >= 0 ? ch[ci].name : e.title, artist: ci >= 0 ? e.title : (e.subtitle || s.name), album: s.name, artwork: art });
+      navigator.mediaSession.metadata = new MediaMetadata({ ...mediaInfo(e, s, ch, ci), artwork: art });
     }
     if (listening && e.durationSeconds && navigator.mediaSession.setPositionState) {
       try { navigator.mediaSession.setPositionState({ duration: e.durationSeconds, position: Math.min(e.pos, e.durationSeconds), playbackRate: 1 }); } catch (_) { }
@@ -960,13 +1021,16 @@
     changeMark('?name=' + encodeURIComponent(ci >= 0 ? ch[ci].name : e ? e.title : ''), 'POST');
   }
 
+  let stalled = false;                                        // tuned in, but this device isn't playing
   function updateButtons() {
+    updatePip();
     updateSleep();
     updatePlaces();
     updateAirPlay();
     const s = st && st.station, ctl = st && st.allowControls;
     const paused = stationPaused();
     const localStalled = listening && media && media.paused && !starting && !reloading && !waitTimer && s && (s.state === 'Playing' || s.state === 'Paused');
+    stalled = !!localStalled;
     let icon = PAUSE, label = 'Pause for everyone', disabled = !ctl;
     if (localStalled) { icon = PLAY; label = 'Resume on this device'; disabled = false; }
     else if (paused) { icon = PLAY; label = 'Resume for everyone'; }
@@ -1049,13 +1113,14 @@
 
   // ---------- wiring ----------
   $('connect').onclick = () => { leftByChoice = false; sessionStorage.removeItem('lanradio-left'); connect(); };
-  $('leave').onclick = () => { leftByChoice = true; sessionStorage.setItem('lanradio-left', '1'); stop(); };
+  function leave() { leftByChoice = true; sessionStorage.setItem('lanradio-left', '1'); stop(); }
+  $('leave').onclick = leave;
   $('tap').onclick = () => { needTap = false; updateButtons(); playLocal(); };
 
   // Live station + not tuned in: tune in by itself (on opening the page, or when the station starts).
   function autoTune() {
     const s = st && st.station;
-    if (!s || listening || starting || leftByChoice) return;
+    if (!s || listening || starting || leftByChoice || appVideo) return;
     if ((s.state === 'Playing' || s.state === 'Paused') && s.ready) connect();
   }
   $('play').onclick = () => {
@@ -1080,6 +1145,7 @@
   $('sheetBack').onclick = () => { setList(false); openSleep(false); openCast(false); openMarks(false); };
   $('castBtn').onclick = () => openCast(true);
   $('airBtn').onclick = showAirPlay;
+  $('pipBtn').onclick = popOut;
   $('castClose').onclick = () => openCast(false);
   $('castRows').addEventListener('click', ev => {
     if (ev.target.closest('[data-cast-refresh]')) { loadCastDevices(true); return; }
@@ -1113,20 +1179,33 @@
     });
   }
 
+  // The phone's media controls (lock screen, notification, headset buttons).
+  const ok = () => st && st.allowControls;
+  const actions = {
+    play: () => (!listening ? connect() : stationPaused() ? stationControl('resume') : playLocal()),
+    pause: () => (ok() ? stationControl('pause') : leave()),
+    stop: () => leave(),
+    nexttrack: () => ok() && chapterNav(1),
+    previoustrack: () => ok() && chapterNav(-1),
+    seekbackward: d => ok() && relative(-((d && d.seekOffset) || 30)),
+    seekforward: d => ok() && relative((d && d.seekOffset) || 30),
+    seekto: d => { const e = heard(); if (ok() && e && d && d.seekTime != null) seekTo(e.index, d.seekTime); },
+  };
   if ('mediaSession' in navigator) {
-    const ms = navigator.mediaSession;
-    const ok = () => st && st.allowControls;
-    ms.setActionHandler('play', () => (!listening ? connect() : stationPaused() ? stationControl('resume') : playLocal()));
-    ms.setActionHandler('pause', () => (ok() ? stationControl('pause') : stop()));
-    ms.setActionHandler('stop', () => stop());
-    try {
-      ms.setActionHandler('nexttrack', () => ok() && chapterNav(1));
-      ms.setActionHandler('previoustrack', () => ok() && chapterNav(-1));
-      ms.setActionHandler('seekbackward', d => ok() && relative(-((d && d.seekOffset) || 30)));
-      ms.setActionHandler('seekforward', d => ok() && relative((d && d.seekOffset) || 30));
-      ms.setActionHandler('seekto', d => { const e = heard(); if (ok() && e && d && d.seekTime != null) seekTo(e.index, d.seekTime); });
-    } catch (_) { }
+    for (const name in actions) { try { navigator.mediaSession.setActionHandler(name, actions[name]); } catch (_) { } }
   }
+  // Used by home.js: the Jellyfin Android app has no Media Session API, only its own notification.
+  window.lanRadio = {
+    info() {
+      const e = listening && !starting && heard();
+      if (!e) return null;
+      const s = st.station, ch = chapters[e.itemId] || [], ci = chapterAt(ch, e.pos);
+      return { ...mediaInfo(e, s, ch, ci), key: e.itemId + ci, paused: stationPaused() || stalled, canSeek: !!st.allowControls,
+        image: e.imageItemId ? new URL(img(e.imageItemId), location.href).href : new URL('../icon-512.png?v=2', location.href).href,
+        position: e.pos, duration: e.durationSeconds || 0 };
+    },
+    action(name, detail) { if (actions[name]) actions[name](detail); },
+  };
 
   poll();
   setInterval(poll, 2500);

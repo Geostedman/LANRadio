@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.14.0.0",
+        "changelog": "Media controls in the Jellyfin Android app's notification, pop out (picture-in-picture) for video stations, and the app's Back button no longer closes the app while a station is open.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.14.0.0.zip",
+        "checksum": "4c6fe4296bd28015ca248e53bb41c0b9",
+        "timestamp": "2026-12-19T04:17:53Z"
+      },
+      {
         "version": "1.13.0.0",
         "changelog": "Stations open inside Jellyfin instead of a new tab, and keep playing while you browse.",
         "targetAbi": "12.4.0.0",
