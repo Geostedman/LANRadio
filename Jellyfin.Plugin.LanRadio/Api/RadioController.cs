@@ -75,6 +75,25 @@ public class RadioController : ControllerBase
         return Json(list);
     }
 
+    /// <summary>What every station is playing, for Jellyfin's home page.</summary>
+    /// <returns>JSON.</returns>
+    [HttpGet("now")]
+    public IActionResult Now()
+    {
+        if (!Allowed())
+        {
+            return Forbid403();
+        }
+
+        NoCache();
+        return Json(_manager.All().Select(s => s.GetSummary()));
+    }
+
+    /// <summary>Script that shows the stations in Jellyfin's web interface.</summary>
+    /// <returns>JavaScript.</returns>
+    [HttpGet("home.js")]
+    public IActionResult HomeScript() => Allowed() ? Page("home.js", contentType: "text/javascript; charset=utf-8") : Forbid403();
+
     /// <summary>Player page for a station.</summary>
     /// <param name="id">Station id.</param>
     /// <returns>HTML.</returns>
@@ -545,7 +564,7 @@ public class RadioController : ControllerBase
 
     private ContentResult Json(object value) => Content(JsonSerializer.Serialize(value, JsonOptions), "application/json");
 
-    private IActionResult Page(string name, string? appName = null)
+    private IActionResult Page(string name, string? appName = null, string contentType = "text/html; charset=utf-8")
     {
         var asm = Assembly.GetExecutingAssembly();
         using var stream = asm.GetManifestResourceStream(typeof(Plugin).Namespace + ".Web." + name);
@@ -564,7 +583,7 @@ public class RadioController : ControllerBase
             html = html.Replace(Tag + "LAN Radio\"", Tag + WebUtility.HtmlEncode(appName) + "\"", StringComparison.Ordinal);
         }
 
-        return Content(html, "text/html; charset=utf-8");
+        return Content(html, contentType);
     }
 
     // Scope covers all stations so switching between them stays inside the app.

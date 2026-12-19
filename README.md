@@ -28,6 +28,9 @@ house, or a "TV channel" of your videos.
   needed. A Chromecast plays the live stream but isn't sample-synced with the phones.
 - **AirPlay.** Send a station from an iPhone, iPad or Mac (Safari) to an Apple TV or AirPlay speaker.
   Like Chromecast, it isn't sample-synced with the phones.
+- **Now Playing in Jellyfin.** Stations appear under My Media on Jellyfin's home page and in its top
+  bar, with live status and progress. This works in browsers and in apps that use Jellyfin's web
+  interface, not in native TV apps, and can be turned off in the plugin settings.
 - **See where you are from the dashboard.** The LAN Radio settings page shows each station's
   live status, position, chapter and listener count.
 - **Remembers where it left off.** With nobody listening, the station stops and later continues from

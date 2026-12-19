@@ -290,6 +290,30 @@ public sealed partial class Station : IDisposable
         }
     }
 
+    /// <summary>Gets a short summary for Jellyfin's home page.</summary>
+    /// <returns>Summary (serialized to JSON).</returns>
+    public object GetSummary()
+    {
+        lock (_lock)
+        {
+            var now = DateTime.UtcNow;
+            var place = CurrentPlace();
+            var entry = place is null ? null : _queue[IndexOf(place.ItemId)];
+            return new
+            {
+                id = _config.Id,
+                name = _config.Name,
+                state = _state,
+                listeners = _listeners.Count(kv => now - kv.Value < ListenerTimeout),
+                itemId = entry?.ItemId.ToString("N"),
+                title = entry?.Title,
+                imageItemId = entry?.ImageItemId?.ToString("N"),
+                duration = entry?.DurationSeconds,
+                position = Math.Round(place?.Position ?? 0, 1)
+            };
+        }
+    }
+
     /// <summary>Gets a status snapshot for the web page.</summary>
     /// <returns>Status object (serialized to JSON).</returns>
     public object GetStatus()

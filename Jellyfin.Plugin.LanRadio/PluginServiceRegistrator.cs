@@ -2,6 +2,7 @@ using Jellyfin.Plugin.LanRadio.Cast;
 using Jellyfin.Plugin.LanRadio.Radio;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Jellyfin.Plugin.LanRadio;
@@ -17,5 +18,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<StationManager>();
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<StationManager>());
         serviceCollection.AddSingleton<CastManager>();
+        serviceCollection.AddSingleton<IStartupFilter, JellyfinPageFilter>();
     }
 }

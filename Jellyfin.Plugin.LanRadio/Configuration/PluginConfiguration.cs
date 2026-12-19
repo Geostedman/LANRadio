@@ -26,6 +26,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether listeners can cast stations to Chromecasts / Google speakers.</summary>
     public bool AllowCasting { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether stations appear on Jellyfin's home page and top bar.</summary>
+    public bool ShowInJellyfin { get; set; } = true;
+
     /// <summary>Gets or sets extra Cast device addresses (comma separated) for networks where discovery doesn't find them.</summary>
     public string CastDeviceAddresses { get; set; } = string.Empty;
 

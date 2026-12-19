@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.12.0.0",
+        "changelog": "Now Playing: stations appear under My Media on Jellyfin's home page and in the top bar. Can be turned off in the settings.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.12.0.0.zip",
+        "checksum": "ac06f4fc98123127c4db7922e55852d8",
+        "timestamp": "2026-12-19T03:03:24Z"
+      },
+      {
         "version": "1.11.2.0",
         "changelog": "The home screen icon now matches the plugin picture.",
         "targetAbi": "12.4.0.0",
