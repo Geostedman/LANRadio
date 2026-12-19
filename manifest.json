@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.13.0.0",
+        "changelog": "Stations open inside Jellyfin instead of a new tab, and keep playing while you browse.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.13.0.0.zip",
+        "checksum": "754276901ad8df4466b5c9fef2e8d9f5",
+        "timestamp": "2026-12-19T03:09:49Z"
+      },
+      {
         "version": "1.12.0.0",
         "changelog": "Now Playing: stations appear under My Media on Jellyfin's home page and in the top bar. Can be turned off in the settings.",
         "targetAbi": "12.4.0.0",

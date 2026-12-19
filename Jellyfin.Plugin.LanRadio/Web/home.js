@@ -36,7 +36,19 @@
     .lanradio-card:focus-visible .cardScalable { outline:3px solid #00a4dc; outline-offset:2px; }
     .lanradio-live::after { content:""; width:8px; height:8px; margin-left:6px; border-radius:50%; background:#e5484d; flex:none; }
     .lanradio-icon { position:relative; }
-    .lanradio-icon.lanradio-live::after { position:absolute; right:8px; top:8px; margin:0; }`;
+    .lanradio-icon.lanradio-live::after { position:absolute; right:8px; top:8px; margin:0; }
+    .lanradio-panel { position:fixed; inset:0; z-index:100000; display:flex; flex-direction:column; background:#101418; color:#eef2f5; transition:transform .22s ease, visibility .22s; }
+    .lanradio-panel.small { transform:translateY(100%); visibility:hidden; }
+    .lanradio-panel iframe { flex:1; width:100%; border:0; background:#101418; }
+    .lanradio-head { display:flex; align-items:center; gap:4px; padding:max(4px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left)); background:#1a2027; font:600 15px system-ui, sans-serif; }
+    .lanradio-head span { flex:1; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .lanradio-head button, .lanradio-pill button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; height:44px; padding:0; border:0; background:none; color:inherit; cursor:pointer; font:inherit; }
+    .lanradio-panel svg, .lanradio-pill svg { width:24px; height:24px; fill:currentColor; flex:none; }
+    .lanradio-pill { position:fixed; z-index:99999; right:calc(16px + env(safe-area-inset-right)); bottom:calc(16px + env(safe-area-inset-bottom)); display:flex; align-items:center; max-width:min(320px, calc(100vw - 32px)); border-radius:24px; background:#1a2027; color:#eef2f5; border:1px solid #36424e; box-shadow:0 6px 24px rgba(0,0,0,.5); font:600 14px system-ui, sans-serif; }
+    body:has(.nowPlayingBar:not(.hide)) .lanradio-pill { bottom:calc(6em + env(safe-area-inset-bottom)); }
+    .lanradio-pill .open { gap:8px; padding-left:14px; min-width:0; }
+    .lanradio-pill .open span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .lanradio-pill[hidden] { display:none; }`;
   document.head.appendChild(style);
 
   // ---------- home page section ----------
@@ -121,6 +133,96 @@
     }
     placeTop(document.querySelector('.headerRight .headerSearchButton'), 'lanradio-icon', false, false); // older layout
   }
+
+  // ---------- station panel: the station page, inside Jellyfin ----------
+  // Shrinking the panel keeps the page (and the sound) alive, so you can browse while listening.
+  const SVG = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+  const CLOSE = SVG('M19 6.410 17.590 5 12 10.590 6.410 5 5 6.410 10.590 12 5 17.590 6.410 19 12 13.410 17.590 19 19 17.590 13.410 12z');
+  let panel = null, pill = null, frame = null;
+  const button = (cls, name, html) => `<button type="button" class="${cls}" title="${name}" aria-label="${name}">${html}</button>`;
+  const isOpen = () => !!panel && !panel.classList.contains('small');
+
+  function buildPanel() {
+    panel = document.createElement('div');
+    panel.className = 'lanradio-panel small';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'LAN Radio');
+    panel.innerHTML = `<div class="lanradio-head">${button('shrink', 'Keep listening and go back to Jellyfin', SVG('M7.410 8.590 12 13.170l4.590-4.580L18 10l-6 6-6-6z'))}<span>LAN Radio</span>` +
+      `${button('browser', 'Open in browser', SVG('M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.590l-9.830 9.830 1.410 1.410L19 6.410V10h2V3h-7z'))}${button('close', 'Stop listening and close', CLOSE)}</div>`;
+    frame = document.createElement('iframe');
+    frame.title = 'LAN Radio';
+    frame.allow = 'autoplay; fullscreen';
+    frame.addEventListener('load', onFrameLoad);
+    panel.appendChild(frame);
+    pill = document.createElement('div');
+    pill.className = 'lanradio-pill';
+    pill.hidden = true;
+    pill.innerHTML = button('open', 'Show LAN Radio', SVG(ICON) + '<span></span>') + button('close', 'Stop listening and close', CLOSE);
+    document.body.append(panel, pill);
+    panel.querySelector('.shrink').onclick = shrink;
+    panel.querySelector('.browser').onclick = () => { const url = frame.contentWindow.location.href; closePanel(); window.open(url, '_blank', 'noopener'); };
+    panel.querySelector('.close').onclick = closePanel;
+    pill.querySelector('.open').onclick = () => show();
+    pill.querySelector('.close').onclick = closePanel;
+  }
+  function onFrameLoad() {
+    const doc = frame && frame.contentDocument;
+    if (!doc || !doc.body) return;
+    // Links inside the panel replace the page, so the Back button always means "leave the panel".
+    doc.addEventListener('click', ev => {
+      const a = ev.target.closest && ev.target.closest('a[href]');
+      if (!a || !a.href.startsWith(BASE)) return;
+      ev.preventDefault();
+      frame.contentWindow.location.replace(a.href);
+    });
+    doc.addEventListener('keydown', ev => { if (ev.key === 'Escape') shrink(); });
+  }
+  function show(url) {
+    if (!panel) buildPanel();
+    const current = frame.getAttribute('src') ? frame.contentWindow.location.href : '';
+    // Coming back to a station that's already open must not reload it (the sound would stop).
+    if (url && !current.startsWith(url)) {
+      if (current) frame.contentWindow.location.replace(url); else frame.src = url;
+    }
+    if (isOpen()) return;
+    void panel.offsetWidth;
+    panel.classList.remove('small');
+    pill.hidden = true;
+    frame.focus();
+    history.pushState({ ...history.state, lanradio: true }, '');
+  }
+  function hide() {
+    if (!isOpen()) return;
+    panel.classList.add('small');
+    const path = frame.contentWindow.location.pathname;
+    const s = stations.find(x => new URL(stationUrl(x)).pathname.toLowerCase() === path.toLowerCase());
+    pill.hidden = !s;                                   // nothing to keep listening to on the station list
+    if (s) pill.querySelector('span').textContent = s.name;
+    refresh();                                          // the station may have just started or stopped
+  }
+  function shrink() {
+    if (!isOpen()) return;
+    hide();
+    if (history.state && history.state.lanradio) history.back();
+  }
+  function closePanel() {
+    if (!panel) return;
+    const wasOpen = isOpen();
+    if (wasOpen) shrink();
+    panel.remove(); pill.remove();
+    panel = pill = frame = null;
+  }
+  // Back button: only leave the panel. Jellyfin would otherwise reload the page underneath.
+  window.addEventListener('popstate', ev => {
+    if (isOpen() && !(ev.state && ev.state.lanradio)) hide();
+  }, true);
+  document.addEventListener('click', ev => {
+    const a = ev.target.closest && ev.target.closest('.lanradio-card, .lanradio-top');
+    if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    show(a.classList.contains('lanradio-top') && panel ? undefined : a.href);
+  }, true);
 
   // ---------- keeping up to date ----------
   function place() {
