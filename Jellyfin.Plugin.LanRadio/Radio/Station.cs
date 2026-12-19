@@ -71,6 +71,7 @@ public sealed partial class Station : IDisposable
     private long _jumpSn = -1;
     private bool _clearOnPublish;
     private bool _paused;
+    private bool _chimeNext;                                // the next sound follows a resume: start it with the chime
     private DateTime? _sleepAt;     // sleep timer: pause for everyone at this time...
     private int? _sleepIndex;       // ...or once this item (0-based)
     private double? _sleepPosition; // ...reaches this position (end of chapter)
@@ -509,6 +510,7 @@ public sealed partial class Station : IDisposable
             }
 
             _paused = true;
+            _chimeNext = false;
             _logger.LogInformation("LAN Radio station {Station}: paused for everyone", _config.Id);
             SavePosition();
             KillProducer();
@@ -519,6 +521,7 @@ public sealed partial class Station : IDisposable
         else if (pauseResume?.Name == "resume" && _paused)
         {
             _paused = false;
+            _chimeNext = true;
             _logger.LogInformation("LAN Radio station {Station}: resumed", _config.Id);
             KillProducer();
             DiscardPending();
@@ -798,12 +801,18 @@ public sealed partial class Station : IDisposable
         };
 
         var silence = _paused;
-        foreach (var arg in silence ? BuildSilenceArguments(id, csv) : BuildArguments(entry, _startOffset, id, csv))
+        foreach (var arg in silence ? BuildSilenceArguments(id, csv) : BuildArguments(entry, _startOffset, id, csv, _chimeNext))
         {
             psi.ArgumentList.Add(arg);
         }
 
-        var producer = new Producer(id, _index, entry, _startOffset, csv) { Silence = silence };
+        var chime = !silence && _chimeNext;
+        if (chime)
+        {
+            _chimeNext = false;
+        }
+
+        var producer = new Producer(id, _index, entry, _startOffset, csv) { Silence = silence, Chime = chime };
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         process.ErrorDataReceived += (_, e) => producer.AddLog(e.Data);
         process.OutputDataReceived += (_, _) => { };
@@ -875,7 +884,19 @@ public sealed partial class Station : IDisposable
         return args;
     }
 
-    private IEnumerable<string> BuildArguments(MediaEntry entry, double offset, int id, string csv)
+    // Two rising notes mixed into the first second after a resume, so every device (also a locked
+    // phone or a Chromecast) plays them at the same moment. Same notes as chime() in player.html.
+    // They start half a second in, as a device may need that long to switch over; resuming goes
+    // back a second, so they don't cover anything new.
+    private static string ChimeFilter()
+    {
+        static string Note(int hz, string at) => $"gte(t,{at})*sin(2*PI*{hz}*(t-{at}))*min((t-{at})*100,1)*exp(-26*max(t-{at},0))";
+        var notes = "0.28*(" + Note(523, "0.5") + "+" + Note(784, "0.61") + ")";
+        // Added sample by sample: mixing in a second source (amix) makes ffmpeg hang on files with video.
+        return $"aresample=48000,aformat=channel_layouts=stereo,aeval=exprs='val(0)+if(lt(t,1.2),{notes})|val(1)+if(lt(t,1.2),{notes})':c=same";
+    }
+
+    private IEnumerable<string> BuildArguments(MediaEntry entry, double offset, int id, string csv, bool chime)
     {
         var seg = _segmentSeconds.ToString(CultureInfo.InvariantCulture);
         var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", "error", "-fflags", "+genpts" };
@@ -909,6 +930,10 @@ public sealed partial class Station : IDisposable
                 args.AddRange(new[] { "-vf", "scale=-2:'trunc(min(" + height + ",ih)/2)*2'" });
                 args.AddRange(video);
                 args.AddRange(audio);
+                if (chime)
+                {
+                    args.AddRange(new[] { "-af", ChimeFilter() });
+                }
             }
             else
             {
@@ -918,7 +943,7 @@ public sealed partial class Station : IDisposable
                 args.AddRange(new[]
                 {
                     "-filter_complex",
-                    $"[0:a:0]asplit[a][w];[w]showwaves=s={w}x{h}:mode=cline:rate=25:colors=0x00a4dc,format=yuv420p[v]",
+                    "[0:a:0]" + (chime ? ChimeFilter() + "," : string.Empty) + $"asplit[a][w];[w]showwaves=s={w}x{h}:mode=cline:rate=25:colors=0x00a4dc,format=yuv420p[v]",
                     "-map", "[v]", "-map", "[a]", "-sn", "-dn"
                 });
                 args.AddRange(video);
@@ -929,6 +954,10 @@ public sealed partial class Station : IDisposable
         {
             args.AddRange(new[] { "-map", "0:a:0", "-vn", "-sn", "-dn" });
             args.AddRange(audio);
+            if (chime)
+            {
+                args.AddRange(new[] { "-af", ChimeFilter() });
+            }
         }
 
         args.AddRange(new[]
@@ -976,6 +1005,14 @@ public sealed partial class Station : IDisposable
                 _retryAfter = DateTime.UtcNow.AddSeconds(5);
             }
 
+            p.Process?.Dispose();
+            return;
+        }
+
+        if (p.SegmentCount == 0 && p.Chime)
+        {
+            // Never lose an item over the chime: play the same spot again without it.
+            _logger.LogWarning("LAN Radio station {Station}: could not add the chime (exit {Code}): {Log}", _config.Id, code, p.LogTail());
             p.Process?.Dispose();
             return;
         }
@@ -1372,6 +1409,8 @@ public sealed partial class Station : IDisposable
         public string CsvPath { get; }
 
         public bool Silence { get; init; }
+
+        public bool Chime { get; init; }
 
         public Process? Process { get; set; }
 

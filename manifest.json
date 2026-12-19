@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.16.0.0",
+        "changelog": "Everyone listening now hears the play chime when the station resumes, and the chimes are louder. Devices switch over faster and more evenly after a resume or jump, without missing the first words.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.16.0.0.zip",
+        "checksum": "8f2eae6d422bf24fb8bf2445dd6d2c72",
+        "timestamp": "2026-12-19T07:17:57Z"
+      },
+      {
         "version": "1.15.0.0",
         "changelog": "A short chime confirms a play or pause press right away (rising for play, falling for pause), on the device that pressed it.",
         "targetAbi": "12.4.0.0",

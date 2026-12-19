@@ -368,12 +368,26 @@
       if (want < firstStart - 0.05) {
         // The new audio (after a seek) airs a moment from now: wait for it instead of starting early.
         const wait = firstStart - want;
+        if (document.hidden) {
+          // A phone in a pocket may not let a paused player start again, so don't pause: what it
+          // holds of the old sound has been dropped, and it moves on when the new sound airs.
+          waitTimer = setTimeout(() => {
+            waitTimer = null; mseHist = [];
+            if (!listening) return;
+            const at = desiredTime();
+            if (at != null) media.currentTime = Math.max(at, firstStart);
+            if (wantPlay && media.paused) media.play().catch(() => { });
+          }, wait * 1000);
+          return;
+        }
         media.currentTime = firstStart;
         media.pause();
         waitTimer = setTimeout(() => { waitTimer = null; if (listening && wantPlay) media.play().catch(() => { }); }, wait * 1000);
         return;
       }
       // Judge on the median of recent readings (ignores blips at segment boundaries).
+      // Far off soon after a jump is no blip: the earlier readings were about the old sound.
+      if (Math.abs(drift) > 2 && Date.now() < alignUntil) mseHist = [];
       mseHist.push(drift);
       if (mseHist.length > 6) mseHist.shift();
       const med = [...mseHist].sort((a, b) => a - b)[mseHist.length >> 1];
@@ -386,7 +400,9 @@
       }
       // Seeking is audible, so only do it right after tuning in or a station jump (the sound is
       // only just starting), or when too far off to catch up by playing slightly faster.
-      const aligning = now < alignUntil && alignSeeks > 0 && off > 0.5 && mseHist.length >= 2;
+      // Far off then means the sound it holds is from before the jump: no need for a second reading,
+      // waiting for one would cut off the start of the new sound.
+      const aligning = now < alignUntil && alignSeeks > 0 && (off > 2 || (off > 0.5 && mseHist.length >= 2));
       const lost = off > 2.5 && mseHist.length >= 3 && now - lastHardSeek > 10000;
       if (aligning || lost) {
         if (aligning) alignSeeks--;
@@ -459,13 +475,23 @@
     } catch (e) { setStatus(e.message, true); }
   }
 
+  let jumpTimer = null, jumpReadyAt = 0;
   function checkJump() {
     const s = st.station;
     if (lastJumpId === null || !listening || !media) {
       if (lastJumpId !== null && s.jumpId !== lastJumpId && s.headSn >= s.jumpSn) seekTarget = null;
       lastJumpId = s.jumpId; return;
     }
-    if (s.jumpId === lastJumpId || s.headSn == null || s.headSn < s.jumpSn) return;
+    if (s.jumpId === lastJumpId) return;
+    // The new sound is about a second away: ask again right away, to have it before it airs. Its
+    // first two segments come together; with only one the player would wait long for the next.
+    const ready = s.headSn != null && s.headSn >= s.jumpSn;
+    if (ready && !jumpReadyAt) jumpReadyAt = Date.now();
+    if (!ready || (s.headSn === s.jumpSn && Date.now() - jumpReadyAt < 700)) {
+      clearTimeout(jumpTimer); jumpTimer = setTimeout(poll, ready ? 120 : 250);
+      return;
+    }
+    jumpReadyAt = 0;
     // The station jumped (seek/skip): reload so the old buffered audio is dropped.
     lastJumpId = s.jumpId; seekTarget = null;
     reloadPlayer();
@@ -500,6 +526,9 @@
     const t = media.currentTime;
     hls.stopLoad();
     hls.trigger(Hls.Events.BUFFER_FLUSHING, { startOffset: t + 0.05, endOffset: Number.POSITIVE_INFINITY, type: null });
+    // hls.js would keep the old playlist (and load the old sound again) until its next refresh, up
+    // to a whole segment later. Mark the refresh as due, so it fetches the new one now.
+    for (const l of hls.levels || []) if (l.details) l.details.requestScheduled = 0;
     hls.startLoad(t + 0.05);
     startPicture();
   }
@@ -529,6 +558,8 @@
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
         else setTimeout(() => hls && hls.startLoad(), 1500);
       });
+      // Right after a jump, line up as soon as the new playlist or sound is in.
+      for (const ev of [Hls.Events.LEVEL_UPDATED, Hls.Events.FRAG_BUFFERED]) hls.on(ev, () => { if (Date.now() < alignUntil - 10000) syncTick(); });
       hls.loadSource(liveUrl());
       hls.attachMedia(media);
       startPicture();
@@ -1265,7 +1296,8 @@
 
   // Pausing and resuming take a few seconds to be heard, because every device switches at the same
   // moment. So the device that pressed the button gets a short chime as soon as the server agrees:
-  // two rising notes for play, two falling ones for pause.
+  // two rising notes for play, two falling ones for pause. The station itself also starts with the
+  // play chime after a pause (see ChimeFilter in Station.cs), so everyone hears that one together.
   let chimes = null;
   function readyChime() {                                     // browsers want this during the press itself
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1285,7 +1317,7 @@
       const at = chimes.currentTime + 0.02 + i * 0.11, tone = chimes.createOscillator(), vol = chimes.createGain();
       tone.frequency.value = hz;
       vol.gain.setValueAtTime(0, at);
-      vol.gain.linearRampToValueAtTime(0.16, at + 0.01);
+      vol.gain.linearRampToValueAtTime(0.28, at + 0.01);
       vol.gain.exponentialRampToValueAtTime(0.001, at + 0.2);
       tone.connect(vol).connect(chimes.destination);
       tone.start(at); tone.stop(at + 0.22);
@@ -1424,6 +1456,7 @@
 
   poll();
   setInterval(poll, 2500);
+  setInterval(() => { if (listening && stationPaused()) poll(); }, 800);   // catch a resume in time to hear its start
   setInterval(syncTick, 500);
   setInterval(() => { if (listening && !dragging) render(); }, 1000);
 })();
