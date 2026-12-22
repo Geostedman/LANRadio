@@ -788,6 +788,17 @@ public sealed partial class Station : IDisposable
             _index = 0;
         }
 
+        // Jellyfin's daily "Clean Cache Directory" task deletes empty folders in its temp folder,
+        // which takes this one whenever the station sat idle. Make sure it is there every time.
+        try
+        {
+            Directory.CreateDirectory(_workDir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "LAN Radio station {Station}: could not create {Dir}", _config.Id, _workDir);
+        }
+
         var entry = _queue[_index];
         var id = ++_producerCounter;
         var csv = Path.Combine(_workDir, $"p{id}.csv");

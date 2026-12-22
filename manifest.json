@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.16.1.0",
+        "changelog": "Fixes stations failing with 'Failed to open segment list' after Jellyfin's daily cache cleanup removed their work folder.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.16.1.0.zip",
+        "checksum": "159ad2883ff28ed4c1074a99e0ce0713",
+        "timestamp": "2026-12-22T23:58:15Z"
+      },
+      {
         "version": "1.16.0.0",
         "changelog": "Everyone listening now hears the play chime when the station resumes, and the chimes are louder. Devices switch over faster and more evenly after a resume or jump, without missing the first words.",
         "targetAbi": "12.4.0.0",
