@@ -759,7 +759,11 @@ public sealed partial class Station : IDisposable
 
         // Resume from what listeners last heard, not from the encoder's read-ahead.
         var heard = Heard();
-        if (heard is { } h)
+        if (_paused)
+        {
+            // Already set when the station was paused.
+        }
+        else if (heard is { } h)
         {
             _index = h.Segment.QueueIndex;
             _startOffset = Math.Max(0, h.Offset - 5);
@@ -785,8 +789,13 @@ public sealed partial class Station : IDisposable
     {
         ReadSegments(p);
         var last = _pending.LastOrDefault(s => s.QueueIndex == p.QueueIndex && s.Silence == p.Silence);
-        _index = p.QueueIndex;
-        _startOffset = last?.SourceEnd ?? p.StartOffset;
+        if (!p.Silence)
+        {
+            // Not while paused: the silence isn't part of the item, so the place must stay put.
+            _index = p.QueueIndex;
+            _startOffset = last?.SourceEnd ?? p.StartOffset;
+        }
+
         KillProducer();
         _logger.LogDebug("LAN Radio station {Station}: encoder {Ahead:0}s ahead, holding at {Offset:0}s", _config.Id, PendingSeconds(), _startOffset);
     }
@@ -1295,15 +1304,15 @@ public sealed partial class Station : IDisposable
         _lastSave = DateTime.UtcNow;
         Guid itemId;
         double offset;
-        if (Heard() is { } heard)
-        {
-            itemId = heard.Segment.Entry.ItemId;
-            offset = Math.Max(0, heard.Offset - 5);
-        }
-        else if (_paused && _index < _queue.Count)
+        if ((_paused || _idle) && _index < _queue.Count)
         {
             itemId = _queue[_index].ItemId;
             offset = _startOffset;
+        }
+        else if (Heard() is { } heard)
+        {
+            itemId = heard.Segment.Entry.ItemId;
+            offset = Math.Max(0, heard.Offset - 5);
         }
         else
         {
@@ -1317,6 +1326,7 @@ public sealed partial class Station : IDisposable
             {
                 ItemId = itemId,
                 Offset = offset,
+                Paused = _paused,
                 SleepItemId = _sleepStopped ? _sleepPlace?.ItemId : null,
                 SleepOffset = _sleepStopped ? _sleepPlace?.Position ?? 0 : 0
             });
@@ -1339,6 +1349,14 @@ public sealed partial class Station : IDisposable
                 {
                     _resumeItemId = saved.ItemId;
                     _startOffset = saved.Offset;
+                    if (saved.Paused)
+                    {
+                        // Stay paused across a server restart: a phone that still has the page open
+                        // would otherwise set the station playing with nobody listening.
+                        _paused = true;
+                        _state = "Paused";
+                    }
+
                     if (saved.SleepItemId is { } sleepItem)
                     {
                         _sleepPlace = new Place(sleepItem, saved.SleepOffset);
@@ -1474,6 +1492,8 @@ public sealed partial class Station : IDisposable
         public Guid ItemId { get; set; }
 
         public double Offset { get; set; }
+
+        public bool Paused { get; set; }
 
         public Guid? SleepItemId { get; set; }
 

@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.16.3.0",
+        "changelog": "Fixes a paused station losing its place: long pauses no longer move it forward, and a paused station stays paused when Jellyfin restarts.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.16.3.0.zip",
+        "checksum": "b2d12179e98d2a28b740e6cd64e904bd",
+        "timestamp": "2026-12-24T07:38:39Z"
+      },
+      {
         "version": "1.16.2.0",
         "changelog": "Problem messages go away once the station is playing again, instead of staying until the end of the book. Clearer message when the server's ffmpeg is briefly unavailable, such as during an update.",
         "targetAbi": "12.4.0.0",
