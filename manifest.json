@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.16.2.0",
+        "changelog": "Problem messages go away once the station is playing again, instead of staying until the end of the book. Clearer message when the server's ffmpeg is briefly unavailable, such as during an update.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.16.2.0.zip",
+        "checksum": "b59ab30a8257d93123f5f33b13a5be3f",
+        "timestamp": "2026-12-24T07:35:20Z"
+      },
+      {
         "version": "1.16.1.0",
         "changelog": "Fixes stations failing with 'Failed to open segment list' after Jellyfin's daily cache cleanup removed their work folder.",
         "targetAbi": "12.4.0.0",

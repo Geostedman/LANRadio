@@ -250,6 +250,13 @@
   const liveUrl = () => `live.m3u8?c=${encodeURIComponent(cid)}`;
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+  // The station's own problem: shown while it lasts, and taken away once the station is past it.
+  let stationError = null;
+  function showStationError(s) {
+    if (s.error) setStatus(s.error, true);
+    else if (stationError && $('status').textContent === stationError) setStatus('');
+    stationError = s.error;
+  }
   function setStatus(text, err) { $('status').textContent = text || ''; $('status').className = 'status' + (err ? ' err' : ''); }
 
   // ---------- shared clock ----------
@@ -797,7 +804,7 @@
         $('title').textContent = 'Off air';
         $('subtitle').textContent = 'Tap Start the station. It picks up where it left off.';
       }
-      if (s.error) setStatus(s.error, true);
+      showStationError(s);
       return;
     }
 
@@ -829,7 +836,7 @@
     if (s.mode !== 'Video' || !listening) $('art').style.backgroundImage = e.imageItemId ? `url("${img(e.imageItemId)}")` : '';
     $('video').poster = img(e.imageItemId);
     updateMediaSession(e, s, ch, ci);
-    if (s.error) setStatus(s.error, true);
+    showStationError(s);
   }
 
   let listKey = '', scrollToCurrent = false;

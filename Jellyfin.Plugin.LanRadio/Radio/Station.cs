@@ -26,6 +26,7 @@ public sealed partial class Station : IDisposable
     private const int LeadSegments = 3;        // segments published ahead of their air time
     private const int KeepExpired = 6;         // segments kept on disk after leaving the playlist
     private const int ListenerLatencySegments = 3;
+    private static readonly TimeSpan ErrorShown = TimeSpan.FromSeconds(20);
 
     // ffmpeg's real-time pacing (-readrate 1) runs a few percent slow on some servers, which drains
     // the station's buffer until players stall. Encode a bit faster than real time instead and
@@ -66,6 +67,7 @@ public sealed partial class Station : IDisposable
     private DateTime _lastSave;
     private string _state = "Idle";
     private string? _error;
+    private DateTime _errorAt;
     private bool _finished;
     private long _jumpId;
     private long _jumpSn = -1;
@@ -427,6 +429,7 @@ public sealed partial class Station : IDisposable
                 {
                     _state = "Error";
                     _error = ex.Message;
+                    _errorAt = DateTime.UtcNow;
                     KillProducer();
                     _retryAfter = DateTime.UtcNow.AddSeconds(10);
                 }
@@ -595,6 +598,13 @@ public sealed partial class Station : IDisposable
         }
 
         Publish(now);
+
+        // Playing again since the last problem: stop showing it (a long book would keep it for hours).
+        if (_error is not null && _state is ("Playing" or "Paused") && now - _errorAt > ErrorShown
+            && _published.Count > 0 && _published[^1].Air > now)
+        {
+            _error = null;
+        }
 
         if (now - _lastSave > TimeSpan.FromSeconds(15))
         {
@@ -836,7 +846,8 @@ public sealed partial class Station : IDisposable
         catch (Exception ex)
         {
             process.Dispose();
-            throw new InvalidOperationException("Could not start ffmpeg at '" + psi.FileName + "': " + ex.Message, ex);
+            _logger.LogWarning("LAN Radio station {Station}: could not start ffmpeg at {Path}", _config.Id, psi.FileName);
+            throw new InvalidOperationException("The server couldn't start ffmpeg, which makes the sound. It may be in the middle of an update. Trying again every few seconds.", ex);
         }
 
         process.BeginErrorReadLine();
@@ -1033,6 +1044,7 @@ public sealed partial class Station : IDisposable
             _consecutiveFailures++;
             _logger.LogWarning("LAN Radio station {Station}: ffmpeg failed on {Path} (exit {Code}): {Log}", _config.Id, p.Entry.Path, code, p.LogTail());
             _error = "Could not play \"" + p.Entry.Title + "\": " + p.LogTail();
+            _errorAt = DateTime.UtcNow;
             if (_consecutiveFailures >= Math.Min(_queue.Count, 5))
             {
                 _state = "Error";
