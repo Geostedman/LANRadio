@@ -95,6 +95,8 @@ One ffmpeg process per station (using Jellyfin's own ffmpeg) encodes the current
 speed into short MPEG-TS segments. The plugin publishes them into one live HLS playlist and gives every
 segment an "air time" (`EXT-X-PROGRAM-DATE-TIME`). Each player measures its offset from the server
 clock and plays the segment that is on air right now, nudging its speed slightly to stay in sync.
+Devices download up to a minute ahead (**Buffer for weak connections** in the settings), so a short
+drop in the connection isn't heard. This adds no delay.
 While paused for everyone, the station streams silence, so phones keep the page awake and resume
 together.
 

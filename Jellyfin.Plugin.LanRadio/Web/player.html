@@ -248,6 +248,13 @@
     return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
   const img = id => id ? `../../Items/${id}/Images/Primary?maxHeight=640&quality=90` : '';
   const liveUrl = () => `live.m3u8?c=${encodeURIComponent(cid)}`;
+  // hls.js gets the longer playlist and downloads all of it early, to play on through a weak connection.
+  const aheadUrl = () => liveUrl() + '&ahead=1';
+  const hlsConfig = () => {
+    const ahead = st.station.bufferSeconds || 12;
+    return { liveSyncDurationCount: 3, liveMaxLatencyDurationCount: Math.max(30, Math.ceil((ahead + 120) / (st.station.segmentSeconds || 4))), maxLiveSyncPlaybackRate: 1,
+      maxBufferLength: Math.max(30, ahead + 10), backBufferLength: 60 };
+  };
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   // The station's own problem: shown while it lasts, and taken away once the station is past it.
@@ -325,8 +332,8 @@
   // playlist window (seekable.start) and the air time of the server's first segment.
   let nativeSamples = [], nativeBase = 0;
   function sampleNative() {
-    if (mode !== 'native' || !media || !st || media.seeking || !media.seekable.length || !st.station.timeline.length) return;
-    const firstAir = st.station.timeline[0].airs[0];
+    if (mode !== 'native' || !media || !st || media.seeking || !media.seekable.length || !st.station.shortFirstAir) return;
+    const firstAir = st.station.shortFirstAir;               // built-in players get the short playlist
     if (!nativeBase) nativeBase = firstAir;
     nativeSamples.push({ at: Date.now(), c: media.seekable.start(0) - (firstAir - nativeBase) / 1000 });
     const cutoff = Date.now() - 45000;
@@ -466,6 +473,8 @@
     try {
       const t0 = Date.now();
       const r = await fetch(`status?c=${encodeURIComponent(cid)}&listening=${listening || !!appVideo}`, { cache: 'no-store' });
+      if (pollFails > 2 && $('status').textContent === LOST) setStatus('');
+      pollFails = 0;
       if (!r.ok) throw new Error(r.status === 403 ? 'This station is only available on the local network.' : 'Station unavailable (' + r.status + ')');
       const before = st && st.station.state;
       st = await r.json();
@@ -479,8 +488,14 @@
       resumeOwed();
       render();
       autoTune();
-    } catch (e) { setStatus(e.message, true); }
+    } catch (e) {
+      // No connection (the only TypeError here): the buffer plays on, so only mention it if it lasts.
+      if (!(e instanceof TypeError)) setStatus(e.message, true);
+      else if (++pollFails > 2) setStatus(LOST, true);
+    }
   }
+  const LOST = 'Connection lost. Playing what is already loaded, and trying again…';
+  let pollFails = 0;
 
   let jumpTimer = null, jumpReadyAt = 0;
   function checkJump() {
@@ -559,7 +574,7 @@
     if (pref !== 'native' && window.Hls && Hls.isSupported()) {
       mode = 'mse';
       if (!window.MediaSource && window.ManagedMediaSource) media.disableRemotePlayback = true; // required for MMS on iPhone
-      hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 30, maxLiveSyncPlaybackRate: 1, ...(split ? { fLoader: soundLoader() } : {}) });
+      hls = new Hls({ ...hlsConfig(), ...(split ? { fLoader: soundLoader() } : {}) });
       hls.on(Hls.Events.ERROR, (_, d) => {
         if (!d.fatal || !hls) return;
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
@@ -567,7 +582,7 @@
       });
       // Right after a jump, line up as soon as the new playlist or sound is in.
       for (const ev of [Hls.Events.LEVEL_UPDATED, Hls.Events.FRAG_BUFFERED]) hls.on(ev, () => { if (Date.now() < alignUntil - 10000) syncTick(); });
-      hls.loadSource(liveUrl());
+      hls.loadSource(aheadUrl());
       hls.attachMedia(media);
       startPicture();
       return;
@@ -629,11 +644,16 @@
   function startPicture() {
     if (picture) { picture.destroy(); picture = null; }
     if (!split || !listening || (document.hidden && !inPip())) return;
-    const p = picture = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 30, maxLiveSyncPlaybackRate: 1 });
-    p.on(Hls.Events.ERROR, (_, d) => { if (d.fatal && p === picture) setTimeout(() => p === picture && startPicture(), 2000); });
+    const p = picture = new Hls(hlsConfig());
+    p.on(Hls.Events.ERROR, (_, d) => {
+      if (!d.fatal || p !== picture) return;
+      // Lost connection: keep what is loaded and go on from there. Anything else: start over.
+      const retry = d.type === Hls.ErrorTypes.NETWORK_ERROR && p.levels && p.levels.length;
+      setTimeout(() => { if (p === picture) { if (retry) p.startLoad(); else startPicture(); } }, 1500);
+    });
     $('video').muted = true;
     pictureSeekAt = 0;
-    p.loadSource(liveUrl());
+    p.loadSource(aheadUrl());
     p.attachMedia($('video'));
   }
   // Each player starts its own clock, so line them up by where the same piece of sound sits in both.

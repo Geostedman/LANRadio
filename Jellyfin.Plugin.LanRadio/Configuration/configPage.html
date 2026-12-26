@@ -121,6 +121,15 @@
                         <label><input is="emby-checkbox" type="checkbox" id="AllowRemoteListeners"><span>Allow listeners outside your home network</span></label>
                         <div class="fieldDescription checkboxFieldDescription">Off by default. Station pages don't require a Jellyfin login.</div>
                     </div>
+                    <div class="selectContainer" style="max-width:320px">
+                        <select is="emby-select" id="BufferSeconds" label="Buffer for weak connections">
+                            <option value="12">Small (12 seconds)</option>
+                            <option value="30">Medium (30 seconds)</option>
+                            <option value="60">Large (1 minute)</option>
+                            <option value="120">Extra large (2 minutes)</option>
+                        </select>
+                        <div class="fieldDescription">How far ahead each device downloads. A bigger buffer adds no delay. After a jump or a resume it has to fill up again. Changing it restarts the stations.</div>
+                    </div>
                     <div class="inputContainer" style="max-width:260px">
                         <input is="emby-input" type="number" id="SegmentSeconds" min="2" max="10" label="Segment length (seconds)">
                         <div class="fieldDescription">Shorter reacts faster to seeks; 4 is a good default.</div>
@@ -495,6 +504,7 @@
                 page.querySelector('#AllowCasting').checked = c.AllowCasting !== false;
                 page.querySelector('#CastDeviceAddresses').value = c.CastDeviceAddresses || '';
                 page.querySelector('#SegmentSeconds').value = c.SegmentSeconds || 4;
+                page.querySelector('#BufferSeconds').value = String(c.BufferSeconds || 60);
                 page.querySelector('#lrDirty').textContent = '';
                 render();
                 Dashboard.hideLoadingMsg();
@@ -517,6 +527,7 @@
             config.AllowCasting = page.querySelector('#AllowCasting').checked;
             config.CastDeviceAddresses = page.querySelector('#CastDeviceAddresses').value.trim();
             config.SegmentSeconds = Math.min(10, Math.max(2, parseInt(page.querySelector('#SegmentSeconds').value, 10) || 4));
+            config.BufferSeconds = parseInt(page.querySelector('#BufferSeconds').value, 10) || 60;
             var seen = {};
             config.Stations.forEach(function (s) {
                 s.Id = slug(s.Id) || slug(s.Name) || 'station';

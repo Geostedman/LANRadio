@@ -35,6 +35,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets the HLS segment length in seconds (2-10). Lower = less delay between join and audio.</summary>
     public int SegmentSeconds { get; set; } = 4;
 
+    /// <summary>Gets or sets how many seconds ahead listeners download, to get through weak spots in their connection.</summary>
+    public int BufferSeconds { get; set; } = 60;
+
     /// <summary>Gets or sets the URL of hls.js used by browsers without native HLS (e.g. desktop Firefox).</summary>
     public string HlsJsUrl { get; set; } = "https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js";
 }

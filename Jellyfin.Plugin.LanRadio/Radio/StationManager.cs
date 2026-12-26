@@ -175,7 +175,7 @@ public sealed class StationManager : IHostedService, IDisposable
                     continue;
                 }
 
-                var station = new Station(sc, config.SegmentSeconds, () => _mediaEncoder.EncoderPath, _queueBuilder, workRoot, stateRoot, _loggerFactory.CreateLogger<Station>());
+                var station = new Station(sc, config.SegmentSeconds, () => _mediaEncoder.EncoderPath, _queueBuilder, workRoot, stateRoot, _loggerFactory.CreateLogger<Station>(), config.BufferSeconds);
                 station.Start();
                 _stations[id] = (Signature(sc, config), station);
                 _logger.LogInformation("LAN Radio: started station {Station} ({Name})", id, sc.Name);
@@ -184,7 +184,7 @@ public sealed class StationManager : IHostedService, IDisposable
     }
 
     private static string Signature(StationConfig sc, PluginConfiguration config)
-        => JsonSerializer.Serialize(sc) + "|" + config.SegmentSeconds;
+        => JsonSerializer.Serialize(sc) + "|" + config.SegmentSeconds + "|" + config.BufferSeconds;
 
     /// <summary>Makes a URL-safe id.</summary>
     /// <param name="id">Requested id.</param>

@@ -165,7 +165,7 @@ public class RadioController : ControllerBase
     /// <param name="c">Client id.</param>
     /// <returns>m3u8.</returns>
     [HttpGet("{id}/live.m3u8")]
-    public IActionResult Playlist([FromRoute] string id, [FromQuery] string? c)
+    public IActionResult Playlist([FromRoute] string id, [FromQuery] string? c, [FromQuery] int ahead = 0)
     {
         if (!Allowed())
         {
@@ -180,7 +180,7 @@ public class RadioController : ControllerBase
 
         station.Touch(ClientKey(c));
         NoCache();
-        return Content(station.BuildPlaylist(), "application/vnd.apple.mpegurl");
+        return Content(station.BuildPlaylist(ahead == 1), "application/vnd.apple.mpegurl");
     }
 
     /// <summary>A media segment.</summary>
@@ -201,7 +201,7 @@ public class RadioController : ControllerBase
             return NotFound();
         }
 
-        Response.Headers.CacheControl = "public, max-age=60";
+        Response.Headers.CacheControl = "public, max-age=300";
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return File(stream, "video/mp2t");
     }
@@ -228,6 +228,10 @@ public class RadioController : ControllerBase
         if (listening)
         {
             station.Touch(ClientKey(c));
+        }
+        else if (!string.IsNullOrEmpty(c))
+        {
+            station.Leave(ClientKey(c));
         }
 
         NoCache();

@@ -22,8 +22,9 @@ namespace Jellyfin.Plugin.LanRadio.Radio;
 /// </summary>
 public sealed partial class Station : IDisposable
 {
-    private const int WindowSize = 8;          // segments listed in the live playlist
-    private const int LeadSegments = 3;        // segments published ahead of their air time
+    private const int PastSegments = 5;        // aired segments that stay in the live playlist
+    private const int ShortWindow = 8;         // segments listed for players that start near the end of the playlist
+    private const int ShortLead = 3;           // ...and how many of those are ahead of their air time
     private const int KeepExpired = 6;         // segments kept on disk after leaving the playlist
     private const int ListenerLatencySegments = 3;
     private static readonly TimeSpan ErrorShown = TimeSpan.FromSeconds(20);
@@ -33,6 +34,12 @@ public sealed partial class Station : IDisposable
     // pause the encoder (resuming at the exact same spot) once it is far enough ahead.
     private const string ReadRate = "1.1";
     private static readonly TimeSpan ListenerTimeout = TimeSpan.FromSeconds(25);
+
+    // Segments are published this many ahead of their air time, for the web page's own player to
+    // download early. It costs no delay: what's on air is decided by the air times, not by the buffer.
+    private readonly int _leadSegments;
+    private readonly TimeSpan _idleAfter;      // a listener may be out of reach for as long as its buffer lasts
+    private DateTime _lastTouch;
 
     private readonly object _lock = new();
     private readonly StationConfig _config;
@@ -89,10 +96,13 @@ public sealed partial class Station : IDisposable
     /// <param name="workRoot">Root folder for segments.</param>
     /// <param name="stateRoot">Root folder for saved positions.</param>
     /// <param name="logger">Logger.</param>
-    public Station(StationConfig config, int segmentSeconds, Func<string> ffmpegPath, QueueBuilder queueBuilder, string workRoot, string stateRoot, ILogger logger)
+    /// <param name="bufferSeconds">How far ahead listeners may download.</param>
+    public Station(StationConfig config, int segmentSeconds, Func<string> ffmpegPath, QueueBuilder queueBuilder, string workRoot, string stateRoot, ILogger logger, int bufferSeconds = 60)
     {
         _config = config;
         _segmentSeconds = Math.Clamp(segmentSeconds, 2, 10);
+        _leadSegments = Math.Max(ShortLead, (int)Math.Ceiling(Math.Clamp(bufferSeconds, 0, 180) / (double)_segmentSeconds));
+        _idleAfter = TimeSpan.FromSeconds(Math.Max(ListenerTimeout.TotalSeconds, (_leadSegments * _segmentSeconds) + 15));
         _ffmpegPath = ffmpegPath;
         _queueBuilder = queueBuilder;
         _logger = logger;
@@ -150,7 +160,21 @@ public sealed partial class Station : IDisposable
     {
         lock (_lock)
         {
-            _listeners[clientKey] = DateTime.UtcNow;
+            _lastTouch = _listeners[clientKey] = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>Records that a listener stopped listening on purpose: no need to wait for it to come back.</summary>
+    /// <param name="clientKey">Client key.</param>
+    public void Leave(string clientKey)
+    {
+        lock (_lock)
+        {
+            var soon = DateTime.UtcNow - _idleAfter + ListenerTimeout;
+            if (_listeners.TryGetValue(clientKey, out var seen) && seen > soon && _idleAfter > ListenerTimeout)
+            {
+                _listeners[clientKey] = seen - _idleAfter + ListenerTimeout;
+            }
         }
     }
 
@@ -261,19 +285,42 @@ public sealed partial class Station : IDisposable
         return File.Exists(path) ? path : null;
     }
 
+    /// <summary>
+    /// The part of the playlist for built-in players (iPhone's own, AirPlay, Chromecast): they start a
+    /// few segments before the end, so the end must stay close to what is on air.
+    /// </summary>
+    private List<Segment> ShortList(DateTime now)
+    {
+        var limit = now.AddSeconds((ShortLead * _segmentSeconds) + 0.25);
+        var count = Math.Max(Math.Min(2, _published.Count), _published.TakeWhile(s => s.Air <= limit).Count());
+        return _published.Take(count).TakeLast(ShortWindow).ToList();
+    }
+
     /// <summary>Builds the live HLS playlist.</summary>
+    /// <param name="ahead">Whether to list everything that can be downloaded early.</param>
     /// <returns>m3u8 text.</returns>
-    public string BuildPlaylist()
+    public string BuildPlaylist(bool ahead = false)
     {
         lock (_lock)
         {
+            var now = DateTime.UtcNow;
+            var list = ahead ? _published : ShortList(now);
+            var first = list.Count > 0 ? list[0].Sequence : _nextSequence;
             var sb = new StringBuilder();
-            var target = (int)Math.Ceiling(Math.Max(_segmentSeconds, _published.Count == 0 ? 0 : _published.Max(s => s.Duration)));
+            var target = (int)Math.Ceiling(Math.Max(_segmentSeconds, list.Count == 0 ? 0 : list.Max(s => s.Duration)));
             sb.Append("#EXTM3U\n#EXT-X-VERSION:3\n");
             sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-TARGETDURATION:{target}\n");
-            sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-MEDIA-SEQUENCE:{(_published.Count > 0 ? _published[0].Sequence : _nextSequence)}\n");
-            sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-DISCONTINUITY-SEQUENCE:{_discontinuitySequence}\n");
-            foreach (var seg in _published)
+            sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-MEDIA-SEQUENCE:{first}\n");
+            sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-DISCONTINUITY-SEQUENCE:{_discontinuitySequence + _published.Count(s => s.Discontinuity && s.Sequence < first)}\n");
+            if (ahead && list.Count > 0)
+            {
+                // Start at what is on air now, not near the end of the buffer.
+                var total = list.Sum(s => s.Duration);
+                var left = Math.Clamp((list[^1].Air - now).TotalSeconds + list[^1].Duration, 0.1, total);
+                sb.Append(CultureInfo.InvariantCulture, $"#EXT-X-START:TIME-OFFSET=-{left:0.000},PRECISE=YES\n");
+            }
+
+            foreach (var seg in list)
             {
                 if (seg.Discontinuity)
                 {
@@ -284,7 +331,7 @@ public sealed partial class Station : IDisposable
                 sb.Append(CultureInfo.InvariantCulture, $"#EXTINF:{seg.Duration:0.000},\nseg/{seg.FileName}\n");
             }
 
-            if (_finished && _pending.Count == 0 && _producer is null)
+            if (_finished && _pending.Count == 0 && _producer is null && (list.Count == 0 || list[^1] == _published[^1]))
             {
                 sb.Append("#EXT-X-ENDLIST\n");
             }
@@ -382,6 +429,8 @@ public sealed partial class Station : IDisposable
                 queueLength = _queue.Count,
                 headSn = _published.Count > 0 ? _published[^1].Sequence : (long?)null,
                 latencySegments = ListenerLatencySegments,
+                bufferSeconds = _leadSegments * _segmentSeconds,
+                shortFirstAir = ShortList(now).FirstOrDefault() is { } f ? new DateTimeOffset(f.Air, TimeSpan.Zero).ToUnixTimeMilliseconds() : (long?)null,
                 segmentSeconds = _segmentSeconds,
                 serverTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 jumpId = _jumpId,
@@ -449,7 +498,7 @@ public sealed partial class Station : IDisposable
     private void Tick()
     {
         var now = DateTime.UtcNow;
-        foreach (var stale in _listeners.Where(kv => now - kv.Value > ListenerTimeout).Select(kv => kv.Key).ToList())
+        foreach (var stale in _listeners.Where(kv => now - kv.Value > _idleAfter).Select(kv => kv.Key).ToList())
         {
             _listeners.Remove(stale);
         }
@@ -542,6 +591,7 @@ public sealed partial class Station : IDisposable
             {
                 GoIdle();
                 _idle = true;
+                SavePosition();
             }
 
             // Load the queue anyway so the page can show where the station will continue from.
@@ -766,7 +816,10 @@ public sealed partial class Station : IDisposable
         else if (heard is { } h)
         {
             _index = h.Segment.QueueIndex;
-            _startOffset = Math.Max(0, h.Offset - 5);
+
+            // The station waited a while in case the listener came back: don't lose that part.
+            var away = _lastTouch == default ? 0 : Math.Max(0, (DateTime.UtcNow - _lastTouch).TotalSeconds);
+            _startOffset = Math.Max(0, h.Offset - away - 5);
         }
         else if (_producer is { Silence: false })
         {
@@ -883,7 +936,7 @@ public sealed partial class Station : IDisposable
         var args = new List<string>
         {
             "-hide_banner", "-nostdin", "-loglevel", "error",
-            "-readrate", ReadRate, "-readrate_initial_burst", (_segmentSeconds * (LeadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture),
+            "-readrate", ReadRate, "-readrate_initial_burst", (_segmentSeconds * (_leadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture),
             "-f", "lavfi", "-i", "aevalsrc=0.001*sin(2*PI*30*t)|0.001*sin(2*PI*30*t):s=48000"
         };
 
@@ -934,7 +987,7 @@ public sealed partial class Station : IDisposable
 
         // Read at real-time speed after a short burst, so the station has a small buffer
         // that hides the gap while ffmpeg starts on the next item.
-        args.AddRange(new[] { "-readrate", ReadRate, "-readrate_initial_burst", (_segmentSeconds * (LeadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture) });
+        args.AddRange(new[] { "-readrate", ReadRate, "-readrate_initial_burst", (_segmentSeconds * (_leadSegments + 1) + 2).ToString(CultureInfo.InvariantCulture) });
         if (offset > 0.5)
         {
             args.AddRange(new[] { "-ss", offset.ToString("0.###", CultureInfo.InvariantCulture) });
@@ -1149,7 +1202,7 @@ public sealed partial class Station : IDisposable
     }
 
     // Every segment gets an "air time": the wall-clock moment listeners should start hearing it.
-    // Air times run continuously at real-time speed. A segment is published LeadSegments ahead of
+    // Air times run continuously at real-time speed. A segment is published _leadSegments ahead of
     // its air time so players have it buffered, and players lock their position to the server
     // clock (via EXT-X-PROGRAM-DATE-TIME), so all devices play the same audio at the same moment.
     private void Publish(DateTime now)
@@ -1169,7 +1222,7 @@ public sealed partial class Station : IDisposable
                 _nextAir = now.AddSeconds(1.5);
             }
 
-            if (now < _nextAir.AddSeconds(-LeadSegments * _segmentSeconds))
+            if (now < _nextAir.AddSeconds(-_leadSegments * _segmentSeconds))
             {
                 break;
             }
@@ -1184,7 +1237,7 @@ public sealed partial class Station : IDisposable
                 _state = "Playing";
             }
 
-            while (_published.Count > WindowSize)
+            while (_published.Count > _leadSegments + PastSegments)
             {
                 RemoveOldest();
             }

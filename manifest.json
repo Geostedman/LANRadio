@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/assets/lanradio.png",
     "versions": [
       {
+        "version": "1.17.0.0",
+        "changelog": "Devices now download up to a minute ahead, so weak connections don't get choppy. No added delay. Adjustable under 'Buffer for weak connections' in the settings. When everyone leaves, the station goes back to where they left off.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Geostedman/LANRadio/main/dist/lanradio_1.17.0.0.zip",
+        "checksum": "6201e56996361b97f8ec6d9c92ededa5",
+        "timestamp": "2026-12-26T07:47:02Z"
+      },
+      {
         "version": "1.16.3.0",
         "changelog": "Fixes a paused station losing its place: long pauses no longer move it forward, and a paused station stays paused when Jellyfin restarts.",
         "targetAbi": "12.4.0.0",
